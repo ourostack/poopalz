@@ -30,7 +30,6 @@ import XCTest
         Thread.sleep(forTimeInterval: 1)
         app.terminate()
         app.launchArguments = ["-ReadyMade", "YES"]
-        app.launch()
         app.open(URL(string: "poopalz-pages://open/pooping?firstRun=yes")!)
         see(app.staticTexts["One last thing: “pooping?”"])
         see(app.staticTexts["Set it up"])
@@ -44,14 +43,24 @@ import XCTest
         see(app.staticTexts["Now let it run"])
         picture("\(look)-firstrun-back")
         // What Shortcuts opens once it has run.
-        app.open(URL(string: "poopalz-pages://open/pooping?ran=yes")!)
-        see(app.staticTexts["It runs! Is Automation on?"])
+        tapLink("poopalz-pages://open/pooping?ran=yes", until: app.staticTexts["It runs! Is Automation on?"])
         // The "pooping?" it shows covers the title for a while.
         _ = question.waitForNonExistence(timeout: 15)
         picture("\(look)-firstrun-works")
         press("It’s on, let’s go")
         XCTAssertTrue(app.staticTexts["It runs! Is Automation on?"].waitForNonExistence(timeout: 30), "“Let's go” stayed on the page")
         XCTAssertEqual(app.state, .runningForeground, "“Let's go” closed the app")
+    }
+
+    /// Opens a link with the app as it was left. `app.open` would start the app over.
+    private func tapLink(_ link: String, until shown: XCUIElement) {
+        XCUIDevice.shared.system.open(URL(string: link)!)
+        // Some versions of iOS ask first, however late on a slow machine.
+        let yes = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"].firstMatch
+        let end = Date(timeIntervalSinceNow: 30)
+        var answered = false
+        while !shown.waitForExistence(timeout: 1), Date() < end { if !answered, yes.exists { yes.tap(); answered = true } }
+        XCTAssertTrue(shown.exists, "\(link) never got there")
     }
 
     private func see(_ element: XCUIElement) {
