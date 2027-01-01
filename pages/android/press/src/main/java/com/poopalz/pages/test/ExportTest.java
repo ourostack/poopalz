@@ -46,6 +46,11 @@ public class ExportTest {
                 boolean isOffered = phone.wait(Until.hasObject(offered), 30_000);
                 picture(look + "-" + file[1]);
                 assertTrue("never offered the " + file[1], isOffered);
+                if (file[1].equals("csv")) {
+                    // Another app can read what it's given.
+                    press("Test sheets");
+                    assertTrue("the other app couldn't read it", phone.wait(Until.hasObject(By.textContains("date,time,kind,bristol_type")), 30_000));
+                }
                 phone.pressBack();
                 // The page shows behind the sheet, so only this says that it's closed and the next press reaches the page.
                 assertTrue("the share sheet stayed", phone.wait(Until.gone(offered), 30_000));

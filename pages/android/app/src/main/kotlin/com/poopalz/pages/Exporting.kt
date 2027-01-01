@@ -79,7 +79,9 @@ object Exporting {
         val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, link).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         // The share sheet may read only what the clip names, and shows its name.
         send.clipData = ClipData.newRawUri(file.name, link)
-        withContext(Dispatchers.Main) { context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        // Without this, a phone with only one app that takes the file opens it there at once, and nobody chose that.
+        val choose = Intent.createChooser(send, null).putExtra(Intent.EXTRA_AUTO_LAUNCH_SINGLE_CHOICE, false).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        withContext(Dispatchers.Main) { context.startActivity(choose) }
         return null
     }
 
