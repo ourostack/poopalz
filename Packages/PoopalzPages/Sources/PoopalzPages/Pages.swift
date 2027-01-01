@@ -10,6 +10,7 @@ enum Pages {
     private static let all: [String: @Sendable (Value, Date) -> any Page] = [
         "drawing": Drawing.init(given:now:),
         "drop": Wheel.init(given:now:),
+        "earlier": EarlierPoo.init(given:now:),
         "export": Export.init(given:now:),
         "frame": Frame.init(given:now:),
         "hello": FirstRun.init(given:now:),
