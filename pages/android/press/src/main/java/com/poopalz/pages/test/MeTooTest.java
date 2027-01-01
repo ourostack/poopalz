@@ -29,8 +29,7 @@ public class MeTooTest {
     }
 
     private void press(String label) {
-        see(label);
-        phone.findObject(By.text(label)).click();
+        Press.on(phone, By.text(label), () -> see(label));
         phone.waitForIdle();
     }
 
@@ -73,7 +72,7 @@ public class MeTooTest {
             phone.click(at(-5).x, at(-5).y);
             sees("That's it, with #stanky");
             picture(look + "-picked");
-            phone.findObject(By.desc("That's it, with #stanky")).click();
+            Press.on(phone, By.desc("That's it, with #stanky"), () -> sees("That's it, with #stanky"));
             see("Flush 🚽");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             phone.executeShellCommand("pm clear com.poopalz.pages");

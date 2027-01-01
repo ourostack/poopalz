@@ -29,9 +29,15 @@ public class WheelTest {
     }
 
     private void press(String label) {
-        see(label);
-        phone.findObject(By.text(label)).click();
+        Press.on(phone, By.text(label), () -> see(label));
         phone.waitForIdle();
+    }
+
+    private void sideBySide(String one, String other) {
+        see(one);
+        see(other);
+        int apart = phone.findObject(By.text(one)).getVisibleCenter().y - phone.findObject(By.text(other)).getVisibleCenter().y;
+        assertTrue("not side by side: " + one + " and " + other, Math.abs(apart) < 12);
     }
 
     private void sees(String label) {
@@ -73,6 +79,7 @@ public class WheelTest {
             see("“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”");
             press("🎲 Another line");
             see("“🕯️ Sam needs a candle. Maybe two.\u00a0😷”");
+            sideBySide("🎲 Another line", "Write your own");
             press("Pick who gets it");
             press("Maya");
             see("To Maya");

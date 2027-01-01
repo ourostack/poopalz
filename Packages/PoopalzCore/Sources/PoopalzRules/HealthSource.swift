@@ -1,4 +1,8 @@
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
 
 /// Where the app's health facts come from. Every health sentence on screen links to one of these; poopalz.org/sources
 /// lists the same ones.
@@ -26,17 +30,6 @@ public enum HealthSource: CaseIterable, Sendable, Hashable {
         case .paleStool: URL(string: "https://medlineplus.gov/ency/article/003129.htm")!
         case .warningSigns: URL(string: "https://www.cancer.org/cancer/types/colon-rectal-cancer/detection-diagnosis-staging/signs-and-symptoms.html")!
         case .screening: URL(string: "https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/colorectal-cancer-screening")!
-        }
-    }
-}
-
-extension RedFlag {
-    /// The source behind the nudge.
-    public var source: HealthSource {
-        switch self {
-        case .noticed(.pale): .paleStool
-        case .noticed: .bleeding
-        case .persistentChange: .warningSigns
         }
     }
 }
