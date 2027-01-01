@@ -394,7 +394,6 @@ private fun Middle(mark: String, tag: String, action: String, prompt: String?, u
     var isDown by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val ring = Ouro.look.colors.foreground
     // For the size of text somebody chose. Any bigger and they spill out of the disc.
     val grows = LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
     Box(
@@ -413,7 +412,8 @@ private fun Middle(mark: String, tag: String, action: String, prompt: String?, u
                     close()
                 }
                 drawPath(drop, teal)
-                drawPath(drop, if (focused) ring else cream, style = Stroke(6 * one, join = StrokeJoin.Round))
+                // Brown, because the disc under it is cream in dark too.
+                drawPath(drop, if (focused) brown else cream, style = Stroke(6 * one, join = StrokeJoin.Round))
             }
             // Round to a finger too, so the ring gets the taps at its corners.
             .clip(CircleShape)

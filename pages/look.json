@@ -1,1 +1,33 @@
-{ "theme": "pearl" }
+{
+  "theme": "coral",
+  "control-radius": 9999,
+  "font-heading": ["Avenir Next", "Figtree", "ui-rounded", "system-ui", "sans-serif"],
+  "light": {
+    "background": "#fcf5eb", "foreground": "#441400",
+    "card": "#fffaf3", "card-foreground": "#441400",
+    "popover": "#fffaf3", "popover-foreground": "#441400",
+    "primary": "#71421d", "primary-foreground": "#fcf5eb",
+    "secondary": "#e7e0d5", "secondary-foreground": "#441400",
+    "muted": "#f1e8da", "muted-foreground": "#7a5a44",
+    "accent": "#ede3d3", "accent-foreground": "#441400",
+    "border": "#e7dccb", "input": "#d9cbb6", "ring": "#2f7f7e",
+    "sidebar": "#fcf5eb", "sidebar-foreground": "#441400",
+    "sidebar-primary": "#71421d", "sidebar-primary-foreground": "#fcf5eb",
+    "sidebar-accent": "#ede3d3", "sidebar-accent-foreground": "#441400",
+    "sidebar-border": "#e7dccb", "sidebar-ring": "#2f7f7e"
+  },
+  "dark": {
+    "background": "#1e140e", "foreground": "#f7ead7",
+    "card": "#2a1c13", "card-foreground": "#f7ead7",
+    "popover": "#2a1c13", "popover-foreground": "#f7ead7",
+    "primary": "#d9a272", "primary-foreground": "#24160d",
+    "secondary": "#36251a", "secondary-foreground": "#f7ead7",
+    "muted": "#33241a", "muted-foreground": "#c9ae92",
+    "accent": "#3f2b1e", "accent-foreground": "#f7ead7",
+    "border": "#4a3526", "input": "#5a4230", "ring": "#d9a272",
+    "sidebar": "#1e140e", "sidebar-foreground": "#f7ead7",
+    "sidebar-primary": "#d9a272", "sidebar-primary-foreground": "#24160d",
+    "sidebar-accent": "#3f2b1e", "sidebar-accent-foreground": "#f7ead7",
+    "sidebar-border": "#4a3526", "sidebar-ring": "#d9a272"
+  }
+}

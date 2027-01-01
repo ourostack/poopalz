@@ -6,6 +6,8 @@ Poopalz on iPhone, Android and the web, described once in Swift ([`Packages/Poop
 
 **What the switch must not lose** is in [on-the-phone.md](on-the-phone.md): every file, key and setting today's iPhone app keeps, and which of them the shared pages can open.
 
+**Colours and type** are today's app's, chosen once for all three in [`look.json`](look.json) ([what it can say](https://github.com/ourostack/ouro-ui-core/blob/main/standard/hx/look.md)), so a page never picks its own. The one colour that differs is the ring round what a keyboard is on: today's teal is too faint on cream, so it's darker. The web's text is in Avenir Next where the device has it and Figtree elsewhere, as on [our sites](../sites/README.md). The phones' is in the phone's own font, where today's app has Avenir Next. Their headings take `look.json`'s font once their kits do ([iPhone's](https://github.com/ourostack/ouro-ui-apple/issues/1042), [Android's](https://github.com/ourostack/ouro-ui-android/issues/264)), and Android's buttons get fully round ends then too.
+
 ## Add a page
 
 Many people do this at once, so each page has files of its own, and every page has its file and its name already.
