@@ -35,7 +35,7 @@ struct Vectors: Decodable {
         #expect(throws: LogSeal.TooNew.self) { try LogSeal.open("Aw" + example.blob.dropFirst(2), key: key, accountID: example.accountId) }
     }
 
-    @Test(arguments: Vectors.shared.locked.indices) func opensWhatAndroidAndTheWebLocked(_ index: Int) throws {
+    @Test(arguments: Vectors.shared.locked.indices) func opensWhatEachPlatformLocked(_ index: Int) throws {
         let (made, example) = (Vectors.shared.locked[index], Vectors.shared.seal)
         let key = SymmetricKey(data: try #require(Data(base64URL: example.key)))
         #expect(try LogSeal.open(made.log, key: key, accountID: example.accountId) == LogSeal.open(example.blob, key: key, accountID: example.accountId), "\(made.by)")
