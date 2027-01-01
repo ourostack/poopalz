@@ -100,7 +100,7 @@ fun appParts(context: Context): Map<String, OuroAppPart> {
             words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), props["prompt"] as? String, Modifier.focusRequester(focus),
             onPick = { send("pick", mapOf("option" to it)) }, onSend = { send("send") },
         )
-    })
+    }, "App.IdeaBoard" to OuroAppPart(plain(parts.getJSONObject("App.IdeaBoard"))) { IdeaBoard(props["missing"] as? String ?: "") })
 }
 
 private fun plain(json: JSONObject): Map<String, Any?> = json.keys().asSequence().associateWith { plain(json.get(it)) }
