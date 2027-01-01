@@ -131,7 +131,7 @@ struct FrameTests {
 
     @Test func poopingComesBeforeTheTabsUntilItsAnswered() throws {
         for way in ["press", "back", "link"] {
-            var app = try FakeHost("")
+            var app = try FakeHost("", phoneAnswers: false)
             #expect(app.job?.kind == "setting-read" && app.words.isEmpty)
             try app.tell(["type": "answer", "id": try #require(app.job).id, "result": ["ok": true, "value": "beenToShortcuts"]])
             #expect(app.words.contains("Now let it run") && !app.words.contains("Feed"))
@@ -148,7 +148,7 @@ struct FrameTests {
 
     /// It can't turn up over the tabs some other day.
     @Test func poopingIsForgottenWhenSomethingElseShowsFirst() throws {
-        var link = try FakeHost("pals"), unread = try FakeHost("")
+        var link = try FakeHost("pals", phoneAnswers: false), unread = try FakeHost("", phoneAnswers: false)
         #expect(link.words.contains("Feed"))
         #expect(link.job?.kind == "setting-delete")
         try unread.fail("timed-out")
@@ -157,7 +157,7 @@ struct FrameTests {
     }
 
     @Test func nobodyWithoutItIsAskedToForgetIt() throws {
-        var app = try FakeHost("")
+        var app = try FakeHost("", phoneAnswers: false)
         try app.fail("missing")
         #expect(app.words.contains("Feed"))
         #expect(app.job?.kind != "setting-delete")
