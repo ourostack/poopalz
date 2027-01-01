@@ -8,6 +8,7 @@ import Foundation
 /// one changes only its own file.
 enum Pages {
     private static let all: [String: @Sendable (Value, Date) -> any Page] = [
+        "addpal": AddPal.init(given:now:),
         "drawing": Drawing.init(given:now:),
         "drop": Wheel.init(given:now:),
         "export": Export.init(given:now:),
@@ -19,6 +20,8 @@ enum Pages {
         "loo": Loo.init(given:now:),
         "me": Me.init(given:now:),
         "metoo": MeToo.init(given:now:),
+        "newlink": NewLink.init(given:now:),
+        "palmore": PalMore.init(given:now:),
         "pals": PalList.init(given:now:),
         "pooping": PoopingAsk.init(given:now:),
         "review": YourReview.init(given:now:),

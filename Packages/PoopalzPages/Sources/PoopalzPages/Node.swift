@@ -8,6 +8,13 @@ public struct Node: Encodable, Sendable, Equatable {
 
     public init(_ component: String, _ id: String, _ props: [String: Prop] = [:], _ children: [Node] = []) {
         (self.component, self.id, self.props, self.children) = (component, id, props, children)
+        assert(saysWhatItShows, "\(id) shows words its @label leaves out, so no kit draws the page: put them first in the @label")
+    }
+
+    /// Voice control finds a button by the words on it, so its name for a screen reader has them too.
+    private var saysWhatItShows: Bool {
+        guard case .text(let heard)? = props["@label"], case .text(let shown)? = props["label"] else { return true }
+        return heard.lowercased().contains(shown.lowercased())
     }
 }
 
