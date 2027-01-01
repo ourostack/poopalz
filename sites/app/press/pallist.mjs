@@ -1,3 +1,4 @@
+// "Add a pal" has a text field, which waits for ouro-ui#7932.
 export default async function ({ page, see, picture }) {
   const press = (name) => page.getByRole("button", { name, exact: true }).click();
   // News is on the page and, for a screen reader, beside it.
@@ -28,17 +29,6 @@ export default async function ({ page, see, picture }) {
   await press("Remove");
   await hear("Felix is gone");
   await see("Your pals (2)");
-
-  await press("Add a pal");
-  const who = page.getByLabel("Handle, code or link");
-  await who.fill("@nobody");
-  await press("Add pal");
-  await hear("Nobody has that handle.");
-  await picture("add");
-  await who.fill("zoe4you");
-  await press("Add pal");
-  await hear("Zoe is your pal now 🙌");
-  await see("Your pals (3)");
 
   await page.goto("/pals?invite=zoe4you");
   await hear("Zoe (@zoeology) sent you their link. You'll each know when the other one goes.");

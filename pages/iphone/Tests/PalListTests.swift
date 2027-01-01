@@ -32,18 +32,7 @@ import XCTest
         see("Your pals (1)")
     }
 
-    func testAPalByTheirCode() {
-        open("pals")
-        press("Add a pal")
-        let who = app.textFields.firstMatch
-        XCTAssertTrue(who.waitForExistence(timeout: 30))
-        who.tap()
-        who.typeText("zoe4you")
-        picture("\(look)-add")
-        press("Add pal")
-        see("Your pals (3)")
-    }
-
+    // "Add a pal" has a text field, which waits for ouro-ui-apple#949.
     func testAnInviteAsksFirst() {
         open("pals?invite=zoe4you")
         see("Add a pal?")

@@ -78,7 +78,10 @@ struct PalList: Page {
             Node("Stack", "pals-findable", ["gap": "small"], [
                 Node("Heading", "pals-findable-title", ["text": "Let pals find me", "level": 2]),
                 Node("Text", "pals-findable-words", ["text": "People who have your number or email, and your pals' pals, can find you here and see your name and handle. Never your gut log.", "tone": "muted"]),
-                Node("Badge", "pals-findable-is", ["text": isFindable ? "On" : "Off", "tone": isFindable ? "success" : "neutral"]),
+                // In a row of its own, because the web stretches it across the page otherwise.
+                Node("Stack", "pals-findable-now", ["direction": "horizontal", "gap": "small"], [
+                    Node("Badge", "pals-findable-is", ["text": isFindable ? "On" : "Off", "tone": isFindable ? "success" : "neutral"]),
+                ]),
                 Node("Screen.Button", "pals-findable-turn", ["label": isFindable ? "Turn off" : "Turn on", "@label": isFindable ? "Turn off finding me" : "Turn on finding me", "variant": "soft"]),
             ]),
         ].compactMap(\.self))
