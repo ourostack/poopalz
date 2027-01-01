@@ -77,6 +77,9 @@ import Testing
         // The page that was pressed asks first, then the one it opens, and that one only hears of its own coming.
         #expect(try heard(#"{"type":"event","now":0,"event":"open","id":"c"}"#) == ["b open", "c shown"])
         #expect(try heard(#"{"type":"event","now":0,"event":"press","id":"back"}"#) == [])
+        // Under a sheet a page is still on the screen.
+        #expect(try heard(#"{"type":"event","now":0,"event":"open","id":"sheet"}"#) == ["b open", "sheet shown"])
+        #expect(try heard(#"{"type":"life","now":0,"state":"foreground"}"#) == ["b shown", "sheet shown"])
         #expect(try heard(later("poopalz-pages://open/nowhere?c=1")) == [])
     }
 
@@ -100,7 +103,7 @@ import Testing
             return go
         }
 
-        func page(now: Date) -> Node { Node("Stack", name) }
+        func page(now: Date) -> Node { Node(name == "sheet" ? "Screen.Sheet" : "Stack", name) }
     }
 
     @Test func whatAPartSaysReachesThePageWhole() throws {
@@ -120,6 +123,10 @@ import Testing
         var bytes: [Data] = []
         let written = job.written(bytes: &bytes)
         #expect(written.kind == "save" && written.input["file"]?.text == "log" && bytes == [Data([7])])
+        // The next ones in the same reply name theirs after it.
+        #expect(job.written(bytes: &bytes).input["bytes"]?.number == 1)
+        #expect(Job(id: "2", work: .post(path: "/", body: Data([8]))).written(bytes: &bytes).input["body"]?.number == 2)
+        #expect(bytes == [Data([7]), Data([7]), Data([8])])
     }
 
     private let wake = #"{"type":"wake","now":0}"#

@@ -98,7 +98,15 @@ public struct Brain {
         // A link that named no page leaves the one that's open as it was.
         let reached = link.map { $0.path.dropFirst() == open[open.count - 1].name } ?? false
         var shown = newest, said = reached ? Self.said(by: link) : .nothing
-        if message.state == "foreground" || reached { shown = min(shown, open[open.count - 1].number - 1) }
+        if reached { shown = min(shown, open[open.count - 1].number - 1) }
+        if message.state == "foreground" {
+            // Everything on the screen: the sheets, and the page they're over.
+            let under = open.lastIndex { $0.page.page(now: now).component != "Screen.Sheet" } ?? 0
+            for number in open[under...].map(\.number) {
+                guard let place = open.firstIndex(where: { $0.number == number }) else { continue }
+                settle(open[place].page.hear(Event(id: open[place].name, name: "shown"), now: now), place, &written, &bytes, now: now)
+            }
+        }
         while let top = open.last, top.number > shown {
             shown = top.number
             at = open.count - 1
@@ -113,17 +121,10 @@ public struct Brain {
     /// Hands the host what a page asks for, and goes where it sends the person.
     private mutating func settle(_ job: Job?, _ place: Int, _ written: inout [Job.Written], _ bytes: inout [Data], now: Date) {
         if let job {
-            var its: [Data] = []
-            let id = "job-\(jobs + 1)", job = (asked: job, written: Job(id: id, work: job.work).written(bytes: &its))
-            // A job names its bytes by their place, so only one in a reply can bring any.
-            if its.isEmpty || bytes.isEmpty {
-                jobs += 1
-                working[id] = (job.asked, open[place].number)
-                written.append(job.written)
-                bytes += its
-            } else {
-                _ = open[place].page.answer(job.asked.id, .failed("refused"), now: now)
-            }
+            jobs += 1
+            let id = "job-\(jobs)"
+            working[id] = (job, open[place].number)
+            written.append(Job(id: id, work: job.work).written(bytes: &bytes))
         }
         if let go = open[place].page.takeGo() { self.go(go, from: place, now: now) }
     }
