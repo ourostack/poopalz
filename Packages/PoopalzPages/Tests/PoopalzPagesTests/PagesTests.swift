@@ -44,6 +44,19 @@ import Testing
         #expect(try drawn(start(at: "poopalz-pages://open/settings"), back, press, press) == ["settings", "settings", "toilet", "toilet"])
     }
 
+    /// The loo says it aloud and closes by itself, whether the host wakes it in time or something else comes first.
+    @Test(arguments: [#"{"type":"wake","now":6500}"#, #"{"type":"device","now":9000,"change":"textScale","value":1.5}"#])
+    func aPageSpeaksAndActsWhenItsTimeComes(next: String) throws {
+        struct Reply: Decodable { struct Tree: Decodable { var id: String }; var tree: Tree; var say: String?; var wakeAt: Int? }
+        var brain = Brain()
+        func tell(_ message: String) throws -> Reply { try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(message.utf8))) }
+        #expect(try tell(start(at: "https://app.poopalz.com/loo")).say == "Dropped. Sent to 2 pals.")
+        #expect(try tell(wake).say == nil)
+        let flushed = try tell(#"{"type":"event","now":5000,"event":"press","id":"loo-flush"}"#)
+        #expect(flushed.tree.id == "loo" && flushed.say == "Flushed!" && flushed.wakeAt == 6400)
+        #expect(try tell(next).tree.id == "toilet")
+    }
+
     /// A host does a job's id only once, so signing in again after leaving halfway has to use new ones.
     @Test func noJobHasAnIdTwice() throws {
         struct Reply: Decodable { struct Job: Decodable { var id: String }; var jobs: [Job]? }

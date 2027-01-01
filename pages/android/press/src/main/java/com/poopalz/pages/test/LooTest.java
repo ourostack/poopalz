@@ -39,9 +39,8 @@ public class LooTest {
             see("☕️ Maya");
             picture(look);
             press("Flush 🚽");
-            see("Flushed! 🚽");
-            see("Done");
-            picture(look + "-flushed");
+            // It says so for a moment, and closes by itself.
+            see("🙌 Maya");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             phone.executeShellCommand("pm clear com.poopalz.pages");
         }

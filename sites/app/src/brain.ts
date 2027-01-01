@@ -20,6 +20,8 @@ export interface Page {
   tree: ComposedNode;
   /** The part typing should go to next. */
   focus?: string;
+  /** Words for a screen reader. */
+  say?: string;
 }
 
 interface Reply extends Page {
@@ -43,6 +45,7 @@ export async function openBrain(link: string): Promise<Brain> {
   const door = instance.exports as unknown as Door;
   const listeners = new Set<() => void>();
   let reply: Reply;
+  let waking: ReturnType<typeof setTimeout> | undefined;
 
   const tell: Brain["tell"] = (message, given = []) => {
     const bytes = framed({ json: JSON.stringify({ v: 2, now: Date.now(), ...message }), bytes: given });
@@ -53,15 +56,19 @@ export async function openBrain(link: string): Promise<Brain> {
     const answer = unframed(new Uint8Array(door.memory.buffer, door.pages_reply(), count));
     reply = JSON.parse(answer.json) as Reply;
     for (const job of reply.jobs ?? []) void perform(job, answer).then(({ result, bytes }) => tell({ type: "answer", id: job.id, result }, bytes));
+    clearTimeout(waking);
+    // What's due within a minute comes on time. `look` finds the rest.
+    const due = reply.wakeAt === undefined ? Infinity : reply.wakeAt - Date.now();
+    if (due < 60_000) waking = setTimeout(look, Math.max(0, due));
     for (const heard of listeners) heard();
     return reply;
   };
 
-  tell({ type: "start", link });
   // A timer set for the time itself stops while the computer sleeps, so the clock is read every second instead.
   const look = () => {
     if (reply.wakeAt !== undefined && Date.now() >= reply.wakeAt) tell({ type: "wake" });
   };
+  tell({ type: "start", link });
   setInterval(look, 1000);
   document.addEventListener("visibilitychange", look);
 

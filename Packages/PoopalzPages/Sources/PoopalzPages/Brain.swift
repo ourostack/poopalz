@@ -33,6 +33,8 @@ public struct Brain {
         var jobs: [Job.Written]?
         var wakeAt: Int64?
         var focus: String?
+        /// Words for a screen reader.
+        var say: String?
         /// Whether the system's back is ours: there is a page to go back to.
         var canBack: Bool
     }
@@ -95,9 +97,12 @@ public struct Brain {
             }
             if let go = open[at].page.takeGo() { self.go(go, from: at, now: now) }
         }
-        let focus = open[open.count - 1].page.takeFocus()
+        let top = open.count - 1
+        open[top].page.passed(now: now)
+        if let go = open[top].page.takeGo() { self.go(go, from: top, now: now) }
+        let focus = open[open.count - 1].page.takeFocus(), say = open[open.count - 1].page.takeSay()
         let wakeAt = open.compactMap { $0.page.nextChange(after: now) }.min().map(Self.milliseconds)
-        return try Packet(json: JSONEncoder().encode(Reply(tree: tree(now: now), jobs: written, wakeAt: wakeAt, focus: focus, canBack: open.count > 1)), bytes: bytes)
+        return try Packet(json: JSONEncoder().encode(Reply(tree: tree(now: now), jobs: written, wakeAt: wakeAt, focus: focus, say: say, canBack: open.count > 1)), bytes: bytes)
     }
 
     /// Opens a page with nothing under it. A name that is no page's changes nothing.
