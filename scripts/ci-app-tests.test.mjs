@@ -27,7 +27,7 @@ function run(...reasons) {
       { nodeType: "Test Case", name: "testFine()", result: "Passed" },
     ] }],
   }));
-  const { status, stdout, stderr } = spawnSync("bash", ["-c", xcode + step], { cwd, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: cwd, SIM: "a-phone" } });
+  const { status, stdout, stderr } = spawnSync("bash", ["-c", xcode + step], { cwd, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: cwd, UDID: "a-phone" } });
   return { passed: status === 0, runs: readFileSync(path.join(cwd, "runs"), "utf8").length, said: stdout + stderr };
 }
 

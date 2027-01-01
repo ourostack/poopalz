@@ -97,6 +97,7 @@ jobs:
               for dev in d[k]:
                   if dev["name"].startswith("iPhone") and os.environ["PHONE"] in dev["name"]: print(dev["name"]); sys.exit()
           ')"
+          [ -n "$OURO_SIM_DEVICE" ] || { echo "::error::No iPhone here has $PHONE in its name."; exit 1; }
           export OURO_SIM_DEVICE
           echo "OURO_SIM_DEVICE=$OURO_SIM_DEVICE" >> "$GITHUB_ENV"
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/ci-simulator.py" \
