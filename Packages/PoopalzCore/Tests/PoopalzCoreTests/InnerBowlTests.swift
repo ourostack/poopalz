@@ -39,7 +39,7 @@ import Testing
         #expect(less.count == blob.count)
     }
 
-    @Test(arguments: Vectors.shared.locked.indices) func opensWhatAndroidAndTheWebLocked(_ index: Int) throws {
+    @Test(arguments: Vectors.shared.locked.indices) func opensWhatEachPlatformLocked(_ index: Int) throws {
         let (made, bowl) = (Vectors.shared.locked[index], Vectors.shared.bowl)
         let key = try BowlSeal.Private(rawRepresentation: #require(Data(base64URL: bowl.key)))
         let details = try BowlSeal.open(made.bowl, with: key, from: bowl.from, to: bowl.to, drop: bowl.drop)

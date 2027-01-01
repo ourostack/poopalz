@@ -2258,9 +2258,10 @@ struct AppModelTests {
         #expect(first.isOnboarded && first.offersPooping)
         await first.letPoopingDropDown()
         #expect(phone.asked == 1)
-        first.wentToAddPooping()
+        first.goingToAddPooping()
+        #expect(first.poopingOffer == .add, "the page doesn't change while it's still in front")
 
-        // iOS closed Poopalz while they were in Shortcuts.
+        // iOS closed Poopalz while they were in Shortcuts, before it had heard it was in the background.
         let second = model(phone, on: fake)
         #expect(second.offersPooping && !second.isCheckingPoopingOffer, "it's there at once")
         await second.cameToFront()

@@ -32,12 +32,12 @@ final class IdeasUITests: XCTestCase {
     }
 
     /// Writes an idea and sends it. Returns once it's pinned up.
-    private func send(_ idea: String, in app: XCUIApplication) {
+    private func send(_ idea: String, in app: XCUIApplication, besideOthers: Bool = true) {
         openTheIdeaBoard(in: app)
         let paper = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Your idea' AND elementType IN %@",
                                                                           [XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue])).firstMatch
         XCTAssertTrue(paper.waitForExistence(timeout: patience), "there's nothing to write on")
-        XCTAssertTrue(says("Ideas", in: app).waitForExistence(timeout: patience), "other people's ideas didn't load")
+        if besideOthers { XCTAssertTrue(says("Ideas", in: app).waitForExistence(timeout: patience), "other people's ideas didn't load") }
         proof(app, "ideas-1-board")
         paper.tap()
         type(idea, into: paper)
@@ -138,7 +138,8 @@ final class IdeasUITests: XCTestCase {
         continueAfterFailure = true
         let app = launch(["-PoopalzIdeasBoard", board])
         let idea = ProcessInfo.processInfo.environment["POOPALZ_IDEA"] ?? "a poo wearing a tiny party hat"
-        send(idea, in: app)
+        // A live board can be empty, and then it has no "Ideas" heading.
+        send(idea, in: app, besideOthers: false)
         // An answer takes minutes. The page looks again each time it opens.
         let waiting = says("You'll usually get an answer in a few minutes.", in: app), end = Date(timeIntervalSinceNow: 40 * 60)
         var isAnswered = false

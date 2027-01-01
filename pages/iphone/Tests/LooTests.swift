@@ -13,9 +13,8 @@ import XCTest
         see(app.staticTexts["☕️ Maya"])
         picture(look)
         press("Flush 🚽")
-        see(app.staticTexts["Flushed! 🚽"])
-        see(app.buttons["Done"])
-        picture("\(look)-flushed")
+        // It says so for a moment, and closes by itself.
+        see(app.staticTexts["🙌 Maya"])
     }
 
     private func see(_ element: XCUIElement) {

@@ -11,6 +11,8 @@ export default async function ({ page, see, picture }) {
   await picture("company");
   await page.getByRole("button", { name: "Flush 🚽" }).click();
   await see("Flushed! 🚽");
-  await page.getByRole("button", { name: "Done" }).waitFor();
+  await see("Flushed!");
   await picture("flushed");
+  await page.clock.runFor("00:02");
+  await see("🙌 Maya");
 }

@@ -126,7 +126,7 @@ jobs:
     name: Shared pages (iPhone)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
-    runs-on: macos-26
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
     timeout-minutes: 45
     # Pushes to main can come faster than a Mac does, so they take turns with one, and each gets its pictures.
     concurrency:
@@ -137,6 +137,8 @@ jobs:
       - uses: ./.github/actions/select-xcode
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
+      - name: Lock and open the log, and let today's app open it
+        run: swift test --package-path Packages/PoopalzLog
       - name: Install XcodeGen
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
@@ -149,4 +151,14 @@ jobs:
         with:
           name: iphone
           path: pages/iphone/pictures
+          retention-days: 14
+      # What was on the screen when a press failed, in words and as a film.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: iphone-failed
+          path: |
+            pages/iphone/build/*Tests/*.txt
+            pages/iphone/build/*Tests/*.mp4
+          if-no-files-found: ignore
           retention-days: 14

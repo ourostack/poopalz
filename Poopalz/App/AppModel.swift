@@ -2665,7 +2665,7 @@ final class AppModel {
     /// Whether that page is what shows now.
     var offersPooping: Bool {
         guard isOnboarded, let poopingDropDown else { return false }
-        return PoopingAsk.offersSetUp(isNew: poopingOffer != nil, hasReadyMade: hasReadyMade, dropDown: poopingDropDown)
+        return poopingDropDown.offersPooping(isNew: poopingOffer != nil, hasReadyMade: hasReadyMade)
     }
 
     /// Whether pings show, as that page goes by it. After a restart it's what the page went by before, until the phone says, so
@@ -2692,6 +2692,9 @@ final class AppModel {
             if self.session == session, isCheckingPoopingOffer { poopingOffer = nil }
         }
     }
+
+    /// Saved as they tap, because iOS can close Poopalz before it hears it has left. The page itself turns over once they're away.
+    func goingToAddPooping() { if poopingOffer != nil { defaults.set(PoopingOffer.beenToShortcuts.rawValue, forKey: Keys.poopingOffer) } }
 
     func wentToAddPooping() { if poopingOffer != nil { poopingOffer = .beenToShortcuts } }
 
