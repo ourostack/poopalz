@@ -11,8 +11,8 @@ let package = Package(
         .library(name: "PoopalzRules", targets: ["PoopalzRules"]),
     ],
     targets: [
-        .target(name: "PoopalzRules"),
-        .target(name: "PoopalzCore", dependencies: ["PoopalzRules"], resources: [.process("Resources")]),
+        .target(name: "PoopalzRules", resources: [.embedInCode("lines.json")]),
+        .target(name: "PoopalzCore", dependencies: ["PoopalzRules"]),
         .testTarget(name: "PoopalzCoreTests", dependencies: ["PoopalzCore"]),
     ]
 )

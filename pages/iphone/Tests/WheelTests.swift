@@ -1,0 +1,61 @@
+import XCTest
+
+@MainActor final class WheelTests: XCTestCase {
+    private let app = XCUIApplication()
+    private let look = ProcessInfo.processInfo.environment["LOOK"] ?? "light"
+
+    func testDroppingOne() {
+        continueAfterFailure = false
+        app.launch()
+        app.open(URL(string: "poopalz-pages://open/drop")!)
+        see(app.staticTexts["To all 2 pals"])
+        picture(look)
+        let wheel = app.descendants(matching: .any)["Poo wheel"].firstMatch
+        see(wheel)
+        // A place on the ring, in slices from the top.
+        func at(_ slices: Double) -> XCUICoordinate {
+            let angle = slices * 2 * .pi / 13
+            return wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5 + 0.39 * sin(angle), dy: 0.5 - 0.39 * cos(angle)))
+        }
+        at(-5).tap()
+        see(app.buttons["Send, with #stanky"])
+        // Its name shows before it has come to rest.
+        Thread.sleep(forTimeInterval: 1.2)
+        // Up the ring's right side and back down it: the wheel turns, and the page it's on doesn't scroll.
+        let place = wheel.frame
+        at(4).press(forDuration: 0.05, thenDragTo: at(2), withVelocity: .slow, thenHoldForDuration: 0.3)
+        see(app.buttons["Send, with #splash"])
+        XCTAssertEqual(wheel.frame.midY, place.midY, accuracy: 1, "the page scrolled")
+        Thread.sleep(forTimeInterval: 1.2)
+        at(2).press(forDuration: 0.05, thenDragTo: at(4), withVelocity: .slow, thenHoldForDuration: 0.3)
+        see(app.buttons["Send, with #stanky"])
+        XCTAssertEqual(wheel.frame.midY, place.midY, accuracy: 1, "the page scrolled")
+        see(app.staticTexts["“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”"])
+        press("🎲 Another line")
+        see(app.staticTexts["“🕯️ Sam needs a candle. Maybe two.\u{00A0}😷”"])
+        press("Pick who gets it")
+        press("Maya")
+        see(app.staticTexts["To Maya"])
+        picture("\(look)-picking")
+        press("Done")
+        press("Send, with #stanky")
+        see(app.staticTexts["The loo"])
+    }
+
+    private func see(_ element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 30), "never saw \(element)")
+    }
+
+    private func press(_ label: String) {
+        see(app.buttons[label])
+        app.buttons[label].tap()
+    }
+
+    private func picture(_ name: String) {
+        Thread.sleep(forTimeInterval: 1)
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.name = "wheel-\(name)"
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+}

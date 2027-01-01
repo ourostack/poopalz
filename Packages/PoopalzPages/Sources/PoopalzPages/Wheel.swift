@@ -3,12 +3,206 @@ import FoundationEssentials
 #else
 import Foundation
 #endif
+import PoopalzRules
 
-/// Drop: the wheel, who gets it, and what they get. Nobody has described it yet.
+/// Drop: which kind it is, who gets it, and what they get. You see all three before you send it.
 struct Wheel: Page {
-    init(given: Value, now: Date) {}
+    /// What goes in the line: "Sam brought the brass section."
+    var name: String
+    var pals: [PersonRef]
 
-    mutating func hear(_ event: Event, now: Date) -> Job? { nil }
+    private(set) var type = PooType.goodOl
+    /// The pals you've picked. Nobody in here means all of them.
+    private(set) var chosen: Set<String> = []
+    /// How many times you've asked for another line.
+    private var rolls = 0
+    /// Which line you last sent for each kind, so the next one starts at another.
+    private var last: [PooType: Int] = [:]
+    private var isChoosing = false
+    /// Your own words, in place of one of our lines.
+    private var words = Typed()
+    private var isWriting = false
+    /// The last three you wrote, newest first.
+    private var ownWords: [Said] = []
+    private var saidSoFar = 0
+    private struct Said { var id: String, words: String }
+    private var focus: String?
+    /// When your last one went, until you've been asked how it was. A 🚨 hasn't gone anywhere yet.
+    private var unasked: Date?
+    private var go: Go?
+    /// When you came back from the loo. Taps meant for it mustn't send another as it goes.
+    private var back: Date?
 
-    func page(now: Date) -> Node { unmade("Drop", "drop") }
+    init(name: String, pals: [PersonRef]) { (self.name, self.pals) = (name, pals) }
+
+    /// Made-up pals, until pages read the real ones.
+    init(given: Value, now: Date) {
+        self.init(name: "Sam", pals: [PersonRef(id: "felix", name: "Felix"), PersonRef(id: "maya", name: "Maya")])
+    }
+
+    // MARK: What happens
+
+    mutating func hear(_ event: Event, now: Date) -> Job? {
+        switch (event.name, event.id) {
+        case ("change", "drop-own"): if let text = event.text, let edit = event.edit { _ = words.take(fitting(text), edit) }
+        case ("submit", "drop-own"), ("press", "drop-written"): isWriting = false
+        case ("press", "drop-write"): (isWriting, focus) = (true, "drop-own")
+        case ("returned", "how"): unasked = nil
+        case ("returned", "loo"): back = now
+        case ("press", "drop-choose"): isChoosing.toggle()
+        case ("press", "drop-pal-all"): chosen = []
+        case ("press", "drop-another"): (rolls, isWriting) = (rolls + 1, false); words.clear()
+        case ("pick", "drop-wheel"):
+            if let kind = PooType.onTheWheel.first(where: { $0.rawValue == event.value["option"]?.text }) { type = kind }
+        case ("send", "drop-wheel"), ("press", "drop-brewing"):
+            guard back.map({ now.timeIntervalSince($0) > 0.8 }) ?? true else { break }
+            send(event.name == "send" ? type : .warning, now: now)
+        case ("press", "drop-how"): go = .open("how")
+        case ("press", let id):
+            if let said = ownWords.first(where: { $0.id == id }) { words.put(said.words); isWriting = false }
+            if let pal = pals.first(where: { Self.id($0) == id }) { chosen = Set(told(of: chosen)).symmetricDifference([pal.id]) }
+        default: break
+        }
+        return nil
+    }
+
+    /// It opens your loo, with the next one back at all your pals.
+    private mutating func send(_ kind: PooType, now: Date) {
+        let own = words.trimmed
+        if !told.isEmpty, !own.isEmpty {
+            saidSoFar += 1
+            ownWords = Array(([Said(id: "drop-said-\(saidSoFar)", words: own)] + ownWords.filter { $0.words != own }).prefix(3))
+        } else if kind != .warning {
+            // A 🚨 has lines of its own, so the one on the page hasn't gone.
+            last[kind] = line
+        }
+        unasked = kind == .warning ? nil : now
+        go = .open("loo", given: .fields(["kind": .text(kind.rawValue), "pals": .number(Double(told.count))]))
+        (chosen, rolls, isChoosing, isWriting) = ([], 0, false, false)
+        words.clear()
+    }
+
+    mutating func takeFocus() -> String? {
+        defer { focus = nil }
+        return focus
+    }
+
+    mutating func takeGo() -> Go? {
+        defer { go = nil }
+        return go
+    }
+
+    // MARK: The page
+
+    /// Which of our lines the page shows: the one after the last you sent. The iPhone app starts anywhere, but this page has
+    /// to look the same in every picture.
+    private var line: Int { ((last[type].map { $0 + 1 } ?? 0) + rolls) % max(1, Says.count(for: type)) }
+
+    /// The pals of these you still have.
+    private func told(of ids: Set<String>) -> [String] { pals.map(\.id).filter(ids.contains) }
+
+    /// If the ones you picked have gone, that's nobody, never everybody.
+    private var told: [PersonRef] { chosen.isEmpty ? pals : pals.filter { chosen.contains($0.id) } }
+
+    private var who: String {
+        if pals.isEmpty { return "No pals yet. It still goes in your log." }
+        if told.isEmpty { return "To nobody. It still goes in your log." }
+        return "To \(chosen.isEmpty && pals.count > 1 ? "all \(pals.count) pals" : names(told))"
+    }
+
+    /// "How was the one 6 minutes ago?" stops being asked after half a day.
+    private func asks(now: Date) -> Date? { unasked.flatMap { now < $0.addingTimeInterval(Self.halfADay) ? $0 : nil } }
+    private static let halfADay: TimeInterval = 12 * 3600
+
+    func nextChange(after now: Date) -> Date? {
+        asks(now: now).map { min($0.addingTimeInterval((minutesGone(since: $0, now: now) + 1) * 60), $0.addingTimeInterval(Self.halfADay)) }
+    }
+
+    func page(now: Date) -> Node {
+        let kinds = PooType.onTheWheel
+        return Node("Stack", "drop", ["gap": "medium"], [
+            Node("Heading", "drop-title", ["text": "Poopalz", "level": 1]),
+            Node("App.Wheel", "drop-wheel", [
+                "label": "Poo wheel", "options": .list(kinds.map(\.rawValue)), "names": .list(kinds.map(\.name)), "marks": .list(kinds.map(\.emoji)),
+                "tags": .list(kinds.map(\.hashtag)), "fills": .list(kinds.map { hex($0.hex) }), "chosen": .text(type.rawValue), "action": told.isEmpty ? "Log it" : "Send",
+            ]),
+            Node("Text", "drop-who", ["text": .text(who), "tone": "muted"]),
+        ] + choosing + says + [
+            button("drop-brewing", kept("One brewing? \(warns) 🚨"), ["variant": "soft"]),
+        ] + (asks(now: now).map { [button("drop-how", "How was the one \(timeAgo($0, now: now, calendar: Self.calendar))?", ["variant": "plain"])] } ?? []))
+    }
+
+    /// Under a day, no calendar's days come into it.
+    private static let calendar = Calendar(identifier: .gregorian)
+
+    /// With one pal there's nobody else to pick, unless the ones you picked have gone.
+    private var choosing: [Node] {
+        guard pals.count > 1 || !pals.isEmpty && told.isEmpty else { return [] }
+        let toggle = button("drop-choose", isChoosing ? "Done" : "Pick who gets it", ["variant": "outline", "size": "sm"])
+        guard isChoosing else { return [toggle] }
+        func row(_ id: String, _ name: String, _ isOn: Bool) -> Node { button(id, isOn ? "✓ \(name)" : name, ["variant": isOn ? "solid" : "outline"]) }
+        return [Node("Card", "drop-pals", [:], [
+            Node("Heading", "drop-pals-title", ["text": "Who do you want to tell?", "level": 3]),
+            row("drop-pal-all", "All pals", chosen.isEmpty),
+        ] + pals.map { row(Self.id($0), $0.name, chosen.contains($0.id)) } + [
+            Node("Text", "drop-privacy", ["text": "This sends the poo, not your private details. Poopalz can't read those.", "tone": "muted"]),
+            toggle,
+        ])]
+    }
+
+    private var says: [Node] {
+        guard !told.isEmpty else { return [] }
+        let another = button("drop-another", "🎲 Another line", ["variant": "soft", "size": "sm"])
+        if isWriting {
+            let field = words.props.merging(["label": "Your own words", "placeholder": "Your plumbing, in your words", "clearable": true]) { $1 }
+            return [Node("Screen.TextField", "drop-own", field)]
+                + ownWords.filter { $0.words != words.trimmed }.map { button($0.id, $0.words, ["variant": "soft", "size": "sm"]) }
+                + [button("drop-written", "Done writing", ["variant": "outline", "size": "sm"]), another]
+        }
+        let own = words.trimmed
+        return [
+            Node("Text", "drop-line", ["text": "“\(kept(own.isEmpty ? Says.line(line, for: type, name: name) : own))”"]),
+            another,
+            button("drop-write", own.isEmpty ? "Write your own" : "Change your words", ["variant": "plain", "size": "sm"]),
+        ]
+    }
+
+    private var warns: String {
+        if told.isEmpty { return "Log it" }
+        return told.count == 1 ? "Warn \(short(told[0].name))" : "Warn them"
+    }
+
+    private func button(_ id: String, _ label: String, _ props: [String: Prop]) -> Node {
+        Node("Screen.Button", id, props.merging(["label": .text(label)]) { $1 })
+    }
+
+    private static func id(_ pal: PersonRef) -> String { "drop-pal-\(pal.id)" }
+}
+
+/// Such as "Felix and Maya", or "Felix, Maya, and 3 more".
+private func names(_ people: [PersonRef]) -> String {
+    let all = people.count > 3 ? people.prefix(2).map(\.name) + ["\(people.count - 2) more"] : people.map(\.name)
+    return all.count < 3 ? all.joined(separator: " and ") : "\(all.dropLast().joined(separator: ", ")), and \(all[all.count - 1])"
+}
+
+/// Such as "#0a14ff". A page on the web has no `String(format:)`.
+private func hex(_ color: UInt32) -> String {
+    let digits = String(color, radix: 16)
+    return "#" + String(repeating: "0", count: 6 - digits.count) + digits
+}
+
+/// As much of it as the API takes, and never half an emoji.
+private func fitting(_ words: String) -> String {
+    var words = words
+    while words.unicodeScalars.count > Says.longest { words.removeLast() }
+    return words
+}
+
+/// A name over 12 characters is its first word, as there's only a button's width for it.
+private func short(_ name: String) -> String { name.count > 12 ? String((name.split(separator: " ").first ?? "").prefix(12)) : name }
+
+/// With its last emoji on the same line as the word before it.
+private func kept(_ words: String) -> String {
+    guard let space = words.lastIndex(of: " "), words[space...].count == 2 else { return words }
+    return "\(words[..<space])\u{00A0}\(words[words.index(after: space)...])"
 }

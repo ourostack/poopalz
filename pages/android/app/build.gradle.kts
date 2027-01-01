@@ -20,6 +20,7 @@ android {
     }
     buildFeatures { compose = true }
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/*.so" } }
+    sourceSets { getByName("main") { assets.directories.add("../../parts") } }
     lint { checkReleaseBuilds = false }
 }
 dependencies { implementation("bot.ouro.ui:ouro-app:0.27.0") }
