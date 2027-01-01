@@ -20,6 +20,22 @@
       "send": { "description": "The middle was pressed while it stood still." }
     }
   },
+  "App.IdeaBoard": {
+    "description": "The idea board Ouro UI's kit has, from the paper to write on to everybody's ideas. Where a kit has none yet, it says so.",
+    "namedBy": "label",
+    "props": {
+      "label": { "description": "What a screen reader calls the board.", "required": true, "type": { "kind": "string" } },
+      "app": { "description": "The app's name.", "required": true, "type": { "kind": "string" } },
+      "questions": { "description": "Real questions that get somebody going.", "required": true, "type": { "kind": "strings" } },
+      "readBy": { "description": "The companies whose AI reads an idea.", "required": true, "type": { "kind": "strings" } },
+      "places": { "description": "Where in the app a finished idea can open. Anywhere else has no Show me.", "required": true, "type": { "kind": "strings" } },
+      "missing": { "description": "What it says where the kit has no board yet.", "required": true, "type": { "kind": "string" } }
+    },
+    "events": {
+      "turn": { "description": "It turned to one of your own ideas, or back to the board.", "value": { "yours": { "description": "Whether it's on one of yours.", "type": "boolean" } } },
+      "open": { "description": "A finished idea is to be shown where it is.", "value": { "place": { "description": "Where.", "type": "string", "names": "places" } } }
+    }
+  },
   "App.ReviewCards": {
     "description": "A review's cards, one at a time: swiped through, with a button that shares a picture of the one that's showing. The last says where you went, and nobody can share it.",
     "namedBy": "label",
