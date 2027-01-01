@@ -5,17 +5,9 @@ import XCTest
     /// "light" or "dark". press.sh sets the simulator to it first, because XCUIDevice's own switch did nothing there.
     private let look = ProcessInfo.processInfo.environment["LOOK"] ?? "light"
 
-    func testYouSayHiAndBringAPal() {
+    func testYouBringAPal() {
         continueAfterFailure = false
-        app.open(URL(string: "poopalz-pages://open/hello")!)
-        see(app.staticTexts["Because sharing is caring."])
-        picture(look)
-        press("Say hi to the pals")
-        see(app.staticTexts["Who goes there?"])
-        // Made-up people from here, so nobody signs in to the real server.
-        app.open(URL(string: "poopalz-pages://open/hello?step=name")!)
-        see(app.staticTexts["What should your pals call you?"])
-        picture("\(look)-name")
+        // Made-up people, so nobody signs in to the real server. The steps before this one have a text field, which waits for ouro-ui-apple#949.
         app.open(URL(string: "poopalz-pages://open/hello?step=pal")!)
         see(app.staticTexts["Noa invited you"])
         picture("\(look)-pal")

@@ -34,31 +34,22 @@ public class FirstRunTest {
     }
 
     @Test
-    public void youSayHiAndBringAPal() throws Exception {
+    public void youBringAPal() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            open("hello");
-            see("Because sharing is caring.");
-            picture(look);
-            press("Say hi to the pals");
-            see("Who goes there?");
-            // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
-            // Made-up people from here, so nobody signs in to the real server.
-            open("hello?step=name");
-            see("What should your pals call you?");
-            picture(look + "-name");
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            // Made-up people, so nobody signs in to the real server. The steps before this one have a text field, which waits for ouro-ui-android#272.
             open("hello?step=pal");
             see("Noa invited you");
             picture(look + "-pal");
-            press("Be pals");
+            assertTrue("never saw Be pals with Noa", phone.wait(Until.hasObject(By.desc("Be pals with Noa")), 10_000));
+            phone.findObject(By.desc("Be pals with Noa")).click();
             see("You and Noa are a duo!");
             picture(look + "-duo");
             // A button that has just turned into another one does nothing for a second.
             Thread.sleep(1_000);
             press("Let's go");
             assertTrue("Let's go stayed on the page", phone.wait(Until.gone(By.text("You and Noa are a duo!")), 30_000));
+            // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             phone.executeShellCommand("pm clear com.poopalz.pages");
         }
     }
