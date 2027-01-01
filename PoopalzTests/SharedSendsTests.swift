@@ -78,10 +78,13 @@ import Testing
         let sends = SharedSends(name: "test-\(UUID().uuidString)", request: request(to: server), wakes: { true }, leave: { _ in }, caughtUp: {})
         var waiting = drop("c1")
         waiting.nextAttempt = .now + 600
-        try await sends.keep(outbox([waiting]))
-        #expect(await held(by: sends) == [IPhoneSends.label(waiting)])
-        try await sends.keep(outbox([]))
-        #expect(await held(by: sends).isEmpty)
+        // iOS lets go at once most times, so once wouldn't show it.
+        for _ in 0..<40 {
+            try await sends.keep(outbox([waiting]))
+            #expect(await held(by: sends) == [IPhoneSends.label(waiting)])
+            try await sends.keep(outbox([]))
+            #expect(await held(by: sends).isEmpty)
+        }
 
         // One the host gave up on doesn't put it back.
         let old = try outbox([waiting])

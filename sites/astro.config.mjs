@@ -5,12 +5,13 @@ import react from "@astrojs/react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 import { squircleCorners } from "./shared/lib/ouro/squircle-corners.ts";
+import { curlyQuotes } from "./shared/curly.mjs";
 import { systemDark } from "./shared/system-dark.mjs";
 
 export const site = (address) => defineConfig({
   site: address,
   // Ouro HX's components are drawn when the site is built. None is given a client directive, so no page loads React.
-  integrations: [react()],
+  integrations: [react(), curlyQuotes()],
   // Keeps the space between words that sit in different elements.
   compressHTML: true,
   // The sites' Content-Security-Policy refuses inline styles.

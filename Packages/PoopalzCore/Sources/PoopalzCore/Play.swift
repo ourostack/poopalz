@@ -61,32 +61,6 @@ public struct SameChance: RandomNumberGenerator {
     }
 }
 
-/// Somebody in the loo, as this phone may see them.
-public struct PlayPerson: Codable, Sendable, Equatable, Identifiable {
-    public var seat: Int
-    /// 0 to 7, one of Ouro's avatar colours.
-    public var hue: Int
-    /// They're pooping. If not, they came in to keep somebody company.
-    public var poo: Bool
-    /// Their phone has gone, but their place is kept.
-    public var asleep: Bool
-    /// Only if they're your pal.
-    public var name: String?
-    /// What they dropped, if you were told.
-    public var kind: PooType?
-    /// The picture they drew of it.
-    public var picture: String?
-    /// The pal of yours they came through, for somebody you don't know.
-    public var pal: String?
-    /// The pal you came to see after they'd flushed: they're back.
-    public var host: Bool?
-    public var id: Int { seat }
-
-    public init(seat: Int, hue: Int = 0, poo: Bool = false, asleep: Bool = false, name: String? = nil, kind: PooType? = nil, picture: String? = nil, pal: String? = nil, host: Bool? = nil) {
-        (self.seat, self.hue, self.poo, self.asleep, self.name, self.kind, self.picture, self.pal, self.host) = (seat, hue, poo, asleep, name, kind, picture, pal, host)
-    }
-}
-
 /// A pal who came in to your loo after you'd flushed, and what they chucked in for you to find.
 public struct LateVisit: Codable, Sendable, Equatable {
     public struct Thing: Codable, Sendable, Equatable {
