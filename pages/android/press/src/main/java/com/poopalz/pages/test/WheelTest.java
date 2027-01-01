@@ -82,6 +82,12 @@ public class WheelTest {
             sees("Send, with #stanky");
             phone.findObject(By.desc("Send, with #stanky")).click();
             see("Flush 🚽");
+            // Opened again by a link that names a kind, it still knows the last line sent.
+            Thread.sleep(1000);
+            phone.executeShellCommand("am force-stop com.poopalz.pages");
+            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop?kind=stanky com.poopalz.pages");
+            sees("Send, with #stanky");
+            see("“🦨 A skunk just complimented Sam.\u00a0😷”");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             phone.executeShellCommand("pm clear com.poopalz.pages");
         }

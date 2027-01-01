@@ -10,6 +10,9 @@ interface Door {
   pages_room(count: number): number;
   pages_on(count: number): number;
   pages_reply(): number;
+  play_room(count: number): number;
+  play_on(count: number): number;
+  play_reply(): number;
 }
 
 type Job =
@@ -29,7 +32,24 @@ interface Reply extends Page {
   wakeAt?: number;
 }
 
+/** What `App.Throwing` draws, as `Throwing.Scene` in Packages/PoopalzPages has it. */
+export interface Scene {
+  emoji: string[];
+  size: number;
+  tag?: { words: string; x: number; y: number; after: number };
+  isMoving: boolean;
+  value: string;
+  buzz?: "light" | "medium";
+  news: { name: string; count: number }[];
+  /** Nine for each: which emoji, x, y, width and height it's squashed to, turn, scale, opacity, and 1 if it's lifted. */
+  sprites: Float32Array;
+}
+
+/** Tells the throwing what happened, and gets what to draw. */
+export type Play = (message: Record<string, unknown>) => Scene;
+
 export interface Brain {
+  play: Play;
   /** The page as it is now. The same object until something changes. */
   page(): Page;
   tell(message: Record<string, unknown>, bytes?: Uint8Array[]): Page;
@@ -75,7 +95,18 @@ export async function openBrain(link: string): Promise<Brain> {
     if (document.visibilityState === "visible") tell({ type: "life", state: "foreground" });
   });
 
+  const play: Play = (message) => {
+    const bytes = new TextEncoder().encode(JSON.stringify(message));
+    const room = door.play_room(bytes.length);
+    new Uint8Array(door.memory.buffer, room, bytes.length).set(bytes);
+    const count = door.play_on(bytes.length);
+    if (count < 0) throw new Error("The throwing couldn't read a message.");
+    const { json, bytes: [sprites] } = unframed(new Uint8Array(door.memory.buffer, door.play_reply(), count));
+    return { ...(JSON.parse(json) as Omit<Scene, "sprites">), sprites: new Float32Array(sprites!.buffer) };
+  };
+
   return {
+    play,
     page: () => reply,
     tell,
     onPage: (heard) => {

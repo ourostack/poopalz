@@ -1,0 +1,66 @@
+package com.poopalz.pages.test;
+
+import static org.junit.Assert.assertTrue;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.By;
+import androidx.test.uiautomator.UiDevice;
+import androidx.test.uiautomator.Until;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+@RunWith(AndroidJUnit4.class)
+public class FrameTest {
+    private final UiDevice phone = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+
+    /** The page is taller than the screen, so what isn't there yet may be further down or up. */
+    private void see(String words) {
+        for (int tries = 0; tries < 16; tries++) {
+            if (phone.wait(Until.hasObject(By.text(words)), tries == 0 ? 15_000 : 1_000)) return;
+            // Down the edge, because a finger on the wheel turns it.
+            int edge = phone.getDisplayWidth() / 40, high = phone.getDisplayHeight() * 2 / 5, low = phone.getDisplayHeight() * 3 / 5;
+            phone.swipe(edge, tries < 6 ? low : high, edge, tries < 6 ? high : low, 20);
+        }
+        assertTrue("never saw " + words, false);
+    }
+
+    private void press(String label) throws Exception {
+        // A button that has just come does nothing for a second.
+        Thread.sleep(1200);
+        see(label);
+        phone.findObject(By.text(label)).click();
+        phone.waitForIdle();
+    }
+
+    private void picture(String name) throws Exception {
+        phone.waitForIdle();
+        Thread.sleep(700);
+        phone.executeShellCommand("screencap -p /sdcard/frame-" + name + ".png");
+    }
+
+    @Test
+    public void goingBetweenTabs() throws Exception {
+        for (String look : new String[] {"light", "dark"}) {
+            phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
+            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/frame com.poopalz.pages");
+            see("Feed");
+            picture(look);
+            press("Pick who gets it");
+            press("Maya");
+            press("Done");
+            see("To Maya");
+            press("Feed");
+            assertTrue("never saw which tab is showing", phone.wait(Until.hasObject(By.desc("Feed, showing")), 10_000));
+            picture(look + "-feed");
+            press("React 🙌");
+            see("🙌 You, Maya");
+            press("Drop");
+            see("To Maya");
+            press("Feed");
+            see("🙌 You, Maya");
+            // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
+            phone.executeShellCommand("pm clear com.poopalz.pages");
+        }
+    }
+}

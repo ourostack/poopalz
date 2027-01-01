@@ -6,7 +6,6 @@ import XCTest
 
     func testDroppingOne() {
         continueAfterFailure = false
-        app.launch()
         app.open(URL(string: "poopalz-pages://open/drop")!)
         see(app.staticTexts["To all 2 pals"])
         picture(look)
@@ -40,6 +39,12 @@ import XCTest
         press("Done")
         press("Send, with #stanky")
         see(app.buttons["Flush 🚽"])
+        // Opened again by a link that names a kind, it still knows the last line sent.
+        Thread.sleep(forTimeInterval: 1)
+        app.terminate()
+        app.open(URL(string: "poopalz-pages://open/drop?kind=stanky")!)
+        see(app.buttons["Send, with #stanky"])
+        see(app.staticTexts["“🦨 A skunk just complimented Sam.\u{00A0}😷”"])
     }
 
     private func see(_ element: XCUIElement) {

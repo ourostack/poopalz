@@ -54,6 +54,17 @@ import Testing
         #expect(faces(Loo(given: .fields(["kind": "sparkly", "pals": .number(2)]), now: now)) == ["💩 You"])
     }
 
+    @Test func whatGoesInTheLooIsSaid() {
+        var loo = Loo(given: .nothing, now: now)
+        _ = loo.takeSay()
+        _ = loo.hear(Event(id: "loo-throwing", name: "scored", value: .fields(["count": .number(3)])), now: now + 6)
+        #expect(loo.takeSay() == "3 in the loo" && said(loo, after: 6)[0] == "Maya and 2 others are in here with you")
+        _ = loo.hear(Event(id: "loo-throwing", name: "full", value: .fields(["count": .number(25)])), now: now + 7)
+        #expect(loo.takeSay() == "25 in the loo!")
+        #expect(said(loo, after: 8) == ["25 in the loo! 🚽"] + said(loo, after: 6).dropFirst())
+        #expect(said(loo, after: 11.1) == said(Loo(given: .nothing, now: now), after: 11.1))
+    }
+
     @Test func aPressMeantForTheButtonBeforeDoesNothing() {
         var loo = Loo(given: .fields(["kind": "warning", "pals": .number(2)]), now: now)
         _ = loo.hear(Event(id: "metoo", name: "returned", value: .fields(["kind": "giant"])), now: now + 1)
