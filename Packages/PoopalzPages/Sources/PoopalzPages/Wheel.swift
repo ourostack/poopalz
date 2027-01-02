@@ -188,6 +188,11 @@ struct Wheel: Page {
     /// The next job, now that something has happened. Yours are saved first, then the quick things, and our server is last.
     private mutating func next(_ now: Date) -> Job? {
         if let job = outgoing.save() { return job }
+        if isSignedOut {
+            // What waits has to be in its file first, because this page is gone after that.
+            if !outgoing.isSaving { go = Leaving.go(.ended) }
+            return nil
+        }
         if isKeeping {
             if let job = keep() { return job }
             isKeeping = isAsking
@@ -198,6 +203,9 @@ struct Wheel: Page {
         }
         return outgoing.send(token: mine.token, isReading: mine.isReading, now: now) ?? fetch()
     }
+
+    /// Our server doesn't know you any more, whichever of them it told.
+    private var isSignedOut: Bool { mine.isSignedOut || news.isSignedOut || outgoing.refused.map { $0 == mine.token } ?? false }
 
     /// The next thing to read or save, one at a time.
     private mutating func keep() -> Job? {

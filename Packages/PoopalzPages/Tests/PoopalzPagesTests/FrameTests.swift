@@ -10,7 +10,11 @@ struct FrameTests {
         var frame = Frame(given: given, now: now) { name, given, _ in Spy(name: name, given: given.text ?? "") }
         guard given == .nothing else { return frame }
         let asked = frame.hear(Event(id: "frame", name: "shown"), now: now)
-        if let offer { _ = frame.answer(asked?.id ?? "", offer, now: now) }
+        if let offer {
+            _ = frame.answer(asked?.id ?? "", offer, now: now)
+            _ = frame.answer("frame-account", .value(FakeHost.sam["poopalz.account"] ?? .nothing, bytes: []), now: now)
+            _ = frame.answer("frame-welcomed", .value(.flag(true), bytes: []), now: now)
+        }
         return frame
     }
 
@@ -129,6 +133,15 @@ struct FrameTests {
         #expect(heard(frame) == "pals+felix: shown")
     }
 
+    /// The phone says who's here.
+    private func signedIn(_ app: inout FakeHost) throws {
+        for key in ["poopalz.account", "poopalz.onboarded"] {
+            let value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(FakeHost.sam[key]), options: .fragmentsAllowed)
+            #expect(app.words.isEmpty)
+            try app.tell(["type": "answer", "id": try #require(app.job).id, "result": ["ok": true, "value": value]])
+        }
+    }
+
     @Test func poopingComesBeforeTheTabsUntilItsAnswered() throws {
         for way in ["press", "back", "link"] {
             var app = try FakeHost("", phoneAnswers: false)
@@ -152,6 +165,7 @@ struct FrameTests {
         #expect(link.words.contains("Feed"))
         #expect(link.job?.kind == "setting-delete")
         try unread.fail("timed-out")
+        try signedIn(&unread)
         #expect(unread.words.contains("Feed"))
         #expect(unread.job?.kind == "setting-delete")
     }
@@ -159,6 +173,7 @@ struct FrameTests {
     @Test func nobodyWithoutItIsAskedToForgetIt() throws {
         var app = try FakeHost("", phoneAnswers: false)
         try app.fail("missing")
+        try signedIn(&app)
         #expect(app.words.contains("Feed"))
         #expect(app.job?.kind != "setting-delete")
     }
@@ -180,7 +195,7 @@ struct FrameTests {
     }
 
     /// The whole app, with a `Spy` for every page but the frame. Each message answers with what the tab that's showing has
-    /// heard, or nil when another page shows. The phone keeps no setting.
+    /// heard, or nil when another page shows. Nothing is kept here, as on the web.
     private struct App {
         private struct Reply: Decodable {
             struct Tree: Decodable { var id: String; var props: [String: Value]?; var children: [Tree]? }
@@ -206,7 +221,7 @@ struct FrameTests {
                 let settings = (reply.jobs ?? []).filter { $0.kind.hasPrefix("setting-") }
                 asked += (reply.jobs?.count ?? 0) - settings.count
                 guard let setting = settings.first else { break }
-                let missing = #"{"type":"answer","now":0,"id":"\#(setting.id)","result":{"ok":false,"error":"missing"}}"#
+                let missing = #"{"type":"answer","now":0,"id":"\#(setting.id)","result":{"ok":false,"error":"unsupported"}}"#
                 reply = try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(missing.utf8)))
             }
             canBack = reply.canBack

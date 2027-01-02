@@ -155,15 +155,43 @@ import Testing
 
     // MARK: Who and where
 
+    /// Our server not knowing them signs them out, and what they sent is there when they're back.
     @Test func signedOutItWaitsForANewSignInAndUsesThat() throws {
         var phone = try Phone()
+        phone.iOSSends = true
         phone.answers = [(401, "{}")]
         try phone.press("drop-wheel", "send")
         #expect(phone.say == "Logged. Will tell your pals once you've signed in again.")
-        (phone.token, phone.answers) = ("n3w", [Phone.took(3)])
-        try phone.tell(["type": "device", "change": "network", "value": "offline"])
-        try phone.tell(["type": "device", "change": "network", "value": "online"])
-        #expect(phone.sent.count == 2 && phone.say == "Sent to 3 pals.")
+        #expect(phone.settings["poopalz.account"] == nil && phone.token == nil && phone.handed.last?["items"] == .list([]))
+        let key = try #require(phone.waiting(mine).first?.id)
+        phone.signIn("n3w")
+        phone.answers = [Phone.took(3)]
+        try phone.start()
+        #expect(try phone.sent.count == 2 && phone.sent[1]["clientId"] == .text(key) && phone.waiting(mine).isEmpty)
+    }
+
+    /// It was about the token they had before.
+    @Test func aLateRefusalDoesNotEndANewerSignIn() throws {
+        var phone = try Phone()
+        phone.isSlow = true
+        try phone.press("drop-wheel", "send")
+        phone.isSlow = false
+        phone.signIn("n3w")
+        try phone.foreground()
+        try phone.end((401, "{}"))
+        #expect(phone.settings["poopalz.account"] != nil && phone.token == "n3w")
+        #expect(try phone.waiting(mine).count == 1)
+    }
+
+    /// A new phone has the account from the old one's backup, and no token.
+    @Test func onePressedBeforeThePhoneFoundNoTokenIsSavedBeforeLeaving() throws {
+        var phone = try Phone(start: false)
+        (phone.token, phone.isSilent) = (nil, true)
+        try phone.start()
+        try phone.press("drop-wheel", "send")
+        phone.isSilent = false
+        try phone.catchUp()
+        #expect(try phone.settings["poopalz.account"] == nil && phone.waiting(mine).count == 1 && phone.sent.isEmpty)
     }
 
     @Test func whenThePhoneCannotSayWhoYouAreItKeepsItAndSendsItOnceItCan() throws {
@@ -269,7 +297,7 @@ private struct Phone {
     var files: [String: Data] = [:], settings: [String: Any] = [:]
     /// Names of files and settings it can't read now.
     var locked: Set<String> = []
-    var token = "t0ken"
+    var token: String? = "t0ken"
     var hasSignal = true, iOSSends = false
     /// The server takes its time over a poo, until `end`. A silent phone answers nothing until `catchUp`.
     var isSlow = false, isSilent = false
@@ -280,9 +308,14 @@ private struct Phone {
 
     init(locked: Set<String> = [], start: Bool = true) throws {
         self.locked = locked
+        signIn("t0ken")
+        if start { try self.start() }
+    }
+
+    mutating func signIn(_ token: String) {
         let account = #"{"findable":false,"handle":"riley","id":"riley","inviteCode":"abc","name":"Riley","signIns":["apple"]}"#
         settings["poopalz.account"] = ["$bytes": Data(account.utf8).base64EncodedString()]
-        if start { try self.start() }
+        self.token = token
     }
 
     static func took(_ count: Int, id: String = "d1", type: String = "goodOl") -> Answer { (201, #"{"drop":{"id":"\#(id)","type":"\#(type)","at":"2027-01-15T08:00:00.000Z","recipientCount":\#(count)}}"#) }
@@ -352,17 +385,19 @@ private struct Phone {
         case "file-delete": files[name] = nil
         case "setting-read": if let value = settings[name] { result["value"] = value } else { result = ["ok": false, "error": "missing"] }
         case "setting-write": settings[name] = input["value"]
-        case "key-read": (result["value"], bytes) = (0, [Data(token.utf8)])
+        case "setting-delete": settings[name] = nil
+        case "key-read": if let token { (result["value"], bytes) = (0, [Data(token.utf8)]) } else { result = ["ok": false, "error": "missing"] }
+        case "key-delete": token = nil
         case "App.SendAsleep" where iOSSends: handed.append(try JSONDecoder().decode(Value.self, from: JSONSerialization.data(withJSONObject: input)))
         case "request":
-            let isPals = (input["url"] as? String)?.hasSuffix("/v1/pals") == true, isFeed = (input["url"] as? String)?.contains("/v1/feed?") == true
-            if !isPals, !isFeed, hasSignal {
-                #expect(input["url"] as? String == "https://api.poopalz.com/v1/drops" && input["method"] as? String == "POST" && (input["headers"] as? [String: String])?["authorization"] == "Bearer \(token)")
+            let isPals = (input["url"] as? String)?.hasSuffix("/v1/pals") == true, isFeed = (input["url"] as? String)?.contains("/v1/feed?") == true, isWhether = (input["url"] as? String)?.contains("/v1/accounts/") == true
+            if !isPals, !isFeed, !isWhether, hasSignal {
+                #expect(input["url"] as? String == "https://api.poopalz.com/v1/drops" && input["method"] as? String == "POST" && (input["headers"] as? [String: String])?["authorization"] == "Bearer \(token ?? "")")
                 sent.append(try JSONDecoder().decode([String: Value].self, from: given[try #require(input["body"] as? Int)]))
                 savedAtSend.append(try (waiting("outbox-riley.json")).map(\.id))
                 if isSlow { slow = id; return }
             }
-            let answer: Answer? = !hasSignal ? nil : isPals ? (200, #"{"pals":[{"id":"kim","name":"Kim"},{"id":"lee","name":"Lee"}]}"#) : isFeed ? (200, #"{"items":[]}"#) : answers.isEmpty ? nil : answers.removeFirst()
+            let answer: Answer? = !hasSignal ? nil : isPals ? (200, #"{"pals":[{"id":"kim","name":"Kim"},{"id":"lee","name":"Lee"}]}"#) : isFeed ? (200, #"{"items":[]}"#) : isWhether ? (200, #"{"exists":true}"#) : answers.isEmpty ? nil : answers.removeFirst()
             (result, bytes) = (Self.result(answer), [Data((answer?.body ?? "").utf8)])
         default: result = ["ok": false, "error": "unsupported"]
         }

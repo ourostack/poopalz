@@ -42,7 +42,11 @@ public class FrameTest {
     public void goingBetweenTabs() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
+            // Nobody is signed in, so the app itself opens on first run. A link still shows the tabs, with made-up people.
             App.start(phone, "-n com.poopalz.pages/.PagesActivity");
+            see("Say hi to the pals");
+            App.clear(phone);
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
             see("Feed");
             picture(look);
             press("Pick who gets it");

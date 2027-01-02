@@ -27,7 +27,7 @@ let package = Package(
         .executableTarget(name: "PagesWeb", dependencies: ["PagesDoor"], linkerSettings: [
             .unsafeFlags(["-Xclang-linker", "-mexec-model=reactor", "-Xlinker", "--export-if-defined=__main_argc_argv", "-Xlinker", "-s"], .when(platforms: [.wasi])),
         ]),
-        // Today's app, to open what the pages saved. It's only for Apple's platforms.
-        .testTarget(name: "PoopalzPagesTests", dependencies: ["PoopalzPages", "PagesDoor", .product(name: "PoopalzCore", package: "PoopalzCore", condition: .when(platforms: [.macOS, .iOS]))]),
+        // Today's app reads what the pages save with PoopalzCore.
+        .testTarget(name: "PoopalzPagesTests", dependencies: ["PoopalzPages", "PagesDoor", .product(name: "PoopalzCore", package: "PoopalzCore", condition: .when(platforms: [.macOS]))]),
     ]
 )

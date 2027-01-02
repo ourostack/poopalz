@@ -39,13 +39,17 @@ extension Outcome {
 
     /// Our server said something, whatever it was.
     var hasReply: Bool { reply != nil }
-    /// It doesn't know who's asking any more.
-    var isSignedOut: Bool { reply?.status == 401 }
 
     func read<Answer: Decodable>(_ type: Answer.Type, by decoder: JSONDecoder = JSONDecoder()) -> Answer? {
         guard let reply, 200..<300 ~= reply.status else { return nil }
         return try? decoder.decode(type, from: reply.body)
     }
+
+    var isDone: Bool { reply.map { 200..<300 ~= $0.status } ?? false }
+
+    /// Our server doesn't know whose token that was: they signed out elsewhere, or the account is gone. Only for what was asked
+    /// with one, because it also says this of a wrong code.
+    var isSignedOut: Bool { reply?.status == 401 }
 
     var refusal: Refusal? { reply.flatMap { try? JSONDecoder().decode(Refused.self, from: $0.body) }?.error }
 

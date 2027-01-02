@@ -37,7 +37,7 @@ struct Outgoing {
     }
 
     private enum PhoneStep { case read(String), save(String), delete, handOver }
-    private enum SendStep { case clock, drop(OutboxDrop, String) }
+    private enum SendStep { case clock, drop(OutboxDrop, String, token: String) }
     private enum Ending { case sent(Int?), waiting(String), kept(String) }
 
     private static let phone = "out-phone", sending = "out-send", clockID = "clock-"
@@ -68,6 +68,10 @@ struct Outgoing {
     private var handed: [OutboxDrop]?
     private var iOSSends: Bool?
     private(set) var isOffline = false
+    /// The token our server last said it doesn't know. They may have signed in again since, with another.
+    private(set) var refused: String?
+    /// The phone hasn't said yet whether the last save worked.
+    var isSaving: Bool { onPhone != nil }
     private var tooOld = 0
     /// A link asked to see how it is with no signal. It's only for the made-up person, whose poos go nowhere.
     private var hasNoSignal = false
@@ -157,7 +161,7 @@ struct Outgoing {
         (saved.id, saved.audience) = (warning.id, warning.audience)
         // A line of ours was about the 🚨. Your own words still hold.
         if let before = warning.says, before.words != nil { saved.says = before }
-        if case .drop(let drop, _) = onWay, drop.id == warning.id { turned[warning.id] = (own, now) }
+        if case .drop(let drop, _, _) = onWay, drop.id == warning.id { turned[warning.id] = (own, now) }
         shelves[poo.path]?.change { $0.replace(saved.id, with: saved) }
         fresh.insert(saved.id)
         tryAll()
@@ -312,7 +316,7 @@ struct Outgoing {
         let at = (10..<Outbox.maxAge).contains(now.timeIntervalSince(drop.at)) ? drop.at : nil
         let body = isFirst ? DropBody(type: drop.type, to: drop.audience, clientID: drop.id, at: at, day: day, loo: .anyone, says: drop.says ?? Says(), brewed: drop.brewed) : DropBody(drop, day: day)
         guard let bytes = try? JSONEncoder.poopalz.encode(body) else { return nil }
-        onWay = .drop(drop, path)
+        onWay = .drop(drop, path, token: token)
         return Job(id: Self.sending, work: .request("POST", "/v1/drops", token: token, body: bytes))
     }
 
@@ -325,9 +329,10 @@ struct Outgoing {
         let step = onWay
         onWay = nil
         if id.hasPrefix(Self.clockID) { return clock.answer(id, outcome) }
-        guard case .drop(let drop, let path)? = step else { return }
+        guard case .drop(let drop, let path, let token)? = step else { return }
         let sent = outcome.read(DropResponse.self, by: .poopalz)?.drop, became = turned.removeValue(forKey: drop.id)
         if outcome.hasReply { isOffline = false }
+        if outcome.isSignedOut { refused = token }
         // Crossed off meanwhile, because iOS got it there, or a 🚨 that became something.
         let isHere = shelves[path]?.box.items.contains(drop) == true
         if let became, shelves[path]?.box.items.contains(where: { $0.id == drop.id }) == true, sent != nil || !outcome.mayPass {
