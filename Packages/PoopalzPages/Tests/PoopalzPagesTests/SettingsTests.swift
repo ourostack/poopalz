@@ -29,7 +29,7 @@ import Testing
         func reply(_ message: String) throws -> Data { try brain.reply(to: Data(#"{"now":1800000000000,\#(message)}"#.utf8)) }
         func job(_ data: Data) throws -> String {
             let jobs = try JSONDecoder().decode(Reply.self, from: data).jobs
-            return try #require(jobs?.last?.id)
+            return try #require(jobs?.first?.id)
         }
         func answer(_ id: String, _ dropDown: String) throws -> String {
             String(decoding: try reply(#""type":"answer","id":"\#(id)","result":{"value":{"dropDown":"\#(dropDown)","readyMade":true}}"#), as: UTF8.self)

@@ -132,6 +132,31 @@ import Testing
         #expect(watch(&stage, start + 1000, start + 1003).contains(PooStage.question))
     }
 
+    /// You can come back from the loo just as he nods off, or when he already has.
+    @Test(arguments: Array(stride(from: 40.0, through: 62, by: 0.5))) func sleepNeverTakesTheQuestion(away: Double) {
+        var stage = settled()
+        watch(&stage, start + 20, start + away)
+        stage.hear(.gone, now: start + away)
+        let back = start + away + 5
+        stage.hear(.show(sam(.init(isAsking: true))), now: back)
+        watch(&stage, back, back + 3)
+        #expect(stage.state.says == PooStage.question)
+        #expect(stage.state.spoken != "Your poo is asleep.")
+        watch(&stage, back + 3, back + 40)
+        #expect(stage.state.says == PooStage.question)
+    }
+
+    /// It can come up as a pal walks in, while they're here or as they leave.
+    @Test(arguments: [1.5, 2.5, 4, 10, 25, 35]) func noVisitTakesTheQuestion(after: Double) {
+        var stage = settled()
+        stage.hear(.show(sam(.init(news: [been("Felix", 6)]))), now: start + 20)
+        var heard = watch(&stage, start + 20, start + 20 + after)
+        stage.hear(.show(sam(.init(isAsking: true))), now: start + 20 + after)
+        heard += watch(&stage, start + 20 + after, start + 80)
+        #expect(heard.contains { $0.contains("Felix") }, "he still tells you")
+        #expect(stage.state.says == PooStage.question)
+    }
+
     // MARK: Pals who have been
 
     private func been(_ name: String, _ minutes: Double) -> PooStage.Around.News { .init(name: name, kind: .stanky, at: (start - minutes * 60) * 1000) }

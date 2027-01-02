@@ -75,6 +75,9 @@ public struct Brain {
     private var held: URL?
     private var isFoldedShut = false
     private var isErasing: Bool { (open.last?.page as? Leaving)?.isErasing == true }
+    private var counts = Counts()
+    /// Pages are numbered from 1, and 0 is for pals' new times.
+    private static let forCounts = -1
 
     private let find: @Sendable (String, Value, Date) -> (any Page)?
 
@@ -94,6 +97,7 @@ public struct Brain {
         var written: [Job.Written] = []
         if message.type == "start" {
             (open, working, held, times, framed) = ([], [:], nil, NewTimes(), 0)
+            counts.started(now: now)
             isFoldedShut = message.device?.foldedShut ?? false
         }
         let isFolding = message.type == "device" && message.change == "foldedShut"
@@ -101,6 +105,7 @@ public struct Brain {
             isFoldedShut = message.value == .flag(true)
             for at in open.indices { open[at].page.isFoldedShut = isFoldedShut }
         }
+        if message.type == "life" { if message.state == "foreground" { counts.cameUp(now: now) } else { counts.wentAway(now: now) } }
         // A link's path names the page it opens, whether it started the app or came later. One that is open already stays as
         // it is, with what was typed in it.
         var link = (message.type == "device" && message.change == "link" ? message.value?.text : message.link).flatMap { URL(string: $0) }
@@ -108,7 +113,7 @@ public struct Brain {
         follow(link, now: now)
         if open.isEmpty { start(Pages.first, now: now) }
 
-        var job: Job?
+        var job: Job?, counting: Job.Work?
         var at = open.count - 1
         switch (message.type, message.id) {
         case ("event", "back"?) where message.event == "press": go(.back(), from: at, &written, &bytes, now: now)
@@ -120,7 +125,10 @@ public struct Brain {
             // The page that asked may be under another by now, or gone.
             guard let asked = working.removeValue(forKey: id) else { break }
             let ended = outcome(of: asked.job.work, message.result, packet.bytes)
-            if asked.page == 0 {
+            if asked.job.work == .save(setting: SavedAccount.onboarded, .flag(true)), case .value = ended { counts.cameIn(now: now) }
+            if asked.page == Self.forCounts {
+                counting = counts.answer(ended, now: now)
+            } else if asked.page == 0 {
                 ask(times.answer(asked.job.id, ended), for: 0, &written, &bytes)
             } else if let place = open.firstIndex(where: { $0.number == asked.page }) {
                 at = place
@@ -174,6 +182,7 @@ public struct Brain {
         showNew()
         sendTimes(&written, &bytes)
         for at in open.indices { errandsDone += open[at].page.takeErrandsDone() }
+        if let work = counting ?? counts.next() { ask(Job(id: "counts", work: work), for: Self.forCounts, &written, &bytes) }
         defer { errandsDone = [] }
         let focus = open[open.count - 1].page.takeFocus(), say = open[open.count - 1].page.takeSay()
         let wakeAt = open.flatMap { [$0.page.nextChange(after: now), $0.page.nextWork(after: now).map { max($0, now.addingTimeInterval(1)) }] }.compactMap { $0 }.min().map(Self.milliseconds)
@@ -183,12 +192,14 @@ public struct Brain {
 
     /// Hands the host what a page asks for, and goes where it sends the person.
     private mutating func settle(_ job: Job?, _ place: Int, _ written: inout [Job.Written], _ bytes: inout [Data], now: Date) {
+        if case .ask("setting-write", .fields(let setting), _)? = job?.work, setting["key"] == .text(Settings.offKey), setting["value"] == .flag(true) { counts.turnedOff() }
         ask(job, for: open[place].number, &written, &bytes)
+        counts.add(open[place].page.takeCounts())
         errandsDone += open[place].page.takeErrandsDone()
         if let go = open[place].page.takeGo() { self.go(go, from: place, &written, &bytes, now: now) }
     }
 
-    /// Hands the host a job, for the page with this number. 0 is for none.
+    /// Hands the host a job, for the page with this number. 0 is for pals' new times.
     private mutating func ask(_ job: Job?, for page: Int, _ written: inout [Job.Written], _ bytes: inout [Data]) {
         guard let job else { return }
         jobs += 1

@@ -92,7 +92,7 @@ import Testing
             struct Reply: Decodable { struct Job: Decodable { var kind: String }; var jobs: [Job]? }
             return try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(message.utf8))).jobs?.map(\.kind) ?? []
         }
-        #expect(try heard(start(at: "poopalz-pages://open/a?ran=worked&x=%26")) == ["a shown ran=worked x=&"])
+        #expect(try heard(start(at: "poopalz-pages://open/a?ran=worked&x=%26")).first == "a shown ran=worked x=&")
         #expect(try heard(wake) == [])
         #expect(try heard(#"{"type":"life","now":0,"state":"foreground"}"#) == ["a shown"])
         #expect(try heard(#"{"type":"life","now":0,"state":"background"}"#) == [])

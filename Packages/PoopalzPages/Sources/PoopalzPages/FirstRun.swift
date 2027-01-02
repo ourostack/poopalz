@@ -422,6 +422,8 @@ struct FirstRun: Page {
         return focus ?? (step == .signIn ? signIn.takeFocus() : nil)
     }
 
+    mutating func takeCounts() -> [ProductEvent] { signIn.takeCounts() }
+
     mutating func takeSay() -> String? {
         defer { say = nil }
         return say

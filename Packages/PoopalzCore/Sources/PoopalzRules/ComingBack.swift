@@ -1,4 +1,8 @@
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
 
 /// Something we want to know whether people come back to.
 public enum Toy: String, CaseIterable, Sendable { case app, loo, drawing }

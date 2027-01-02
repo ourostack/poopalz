@@ -100,7 +100,8 @@ struct LeavingTests {
         try leave(&it, "delete-account")
         #expect(it.job?.path == "/v1/me" && it.files.count == 8 && it.phone["poopalz.account"] != nil)
         try it.answer(204, "")
-        #expect(names(it) == Self.others.union(["rememberWhere", "looseOwner", "lastHere"]))
+        // When the app was last used is about the phone, as in the iPhone app.
+        #expect(names(it) == Self.others.union(["rememberWhere", "looseOwner", "lastHere", "comingBack"]))
         #expect(it.phone["poopalz.lastHere"] == "")
         #expect(it.phone["poopalz.rememberWhere"] == .fields(["PAL": .flag(true)]))
         #expect(Set(it.keys.keys) == ["log-key/PAL.k2"])
