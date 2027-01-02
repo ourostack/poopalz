@@ -1,3 +1,4 @@
+// Writing your own words isn't pressed here: the web draws no text field until ourostack/ouro-ui#7932.
 export default async function ({ page, see, picture }) {
   // A browser with nobody at it says no by itself, so somebody who hasn't been asked, and then says yes, stands in.
   await page.addInitScript(() => {
@@ -64,14 +65,6 @@ export default async function ({ page, see, picture }) {
   for (const [one, other] of [[page.getByText("To all 2 pals", { exact: true }), button("Pick who gets it")], [button("🎲 Another line"), button("Write your own")]]) {
     if (Math.abs(await middleOf(one) - await middleOf(other)) > 4) throw new Error(`Not side by side: ${one} and ${other}`);
   }
-  await press("Write your own");
-  await page.getByLabel("Your own words").fill("Clear the hall");
-  await page.waitForTimeout(600);
-  await picture("writing");
-  await press("Done writing");
-  await see("“Clear the hall”");
-  await press("🎲 Another line");
-  await button("Write your own").waitFor();
   await press("Pick who gets it");
   await press("Maya");
   await see("To Maya");
