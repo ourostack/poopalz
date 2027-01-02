@@ -431,7 +431,7 @@ public struct Show: Sendable {
         if isNew, isStill, now < 2, phase == .on, me.doing.act != .home, me.doing.act != .tumble { start(.me, me.doing.act == .dizzy ? .dizzy : .home, t) }
         guard now != was, phase != .out, phase != .asleep else { return }
         // A finger slowing it down is never quite steady, and that doesn't end it.
-        if now == 2, isReeling(.me, t) { return }
+        if now == 2, phase == .on, isReeling(.me, t) { return }
         if now >= 2, phase != .on { stop(t) }
         let pair = [Who.me, .guest].filter { one($0) != nil }
         if now >= 2 {
