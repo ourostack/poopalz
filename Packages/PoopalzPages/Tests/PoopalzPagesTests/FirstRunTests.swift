@@ -350,6 +350,38 @@ import Testing
         #expect(it.words.contains("To all 2 pals"))
     }
 
+    @Test func aTabOnAnIPhoneSaysOnceHowToGetPings() throws {
+        var it = try Self.paired(["pings": "homeScreen"])
+        #expect(it.words.contains(Self.question) && it.words.contains { $0.contains("Add to Home Screen") })
+        #expect(!it.words.contains("Yes, ping me") && !it.words.contains("Let's go"))
+        try it.press("pings-got-it")
+        #expect(it.phone["poopalz.pushAsked"] == .flag(true))
+        #expect(it.job?.kind == "App.Pooping")
+        it = try Self.paired(["pings": "homeScreen", "poopalz.pushAsked": .flag(true)])
+        #expect(!it.words.contains(Self.question) && it.words.contains("Let's go"))
+    }
+
+    @Test func aTabOnAnIPhoneSaysItToSomebodyWaitingForAPal() throws {
+        var it = try Self.joined(phone: ["pings": "homeScreen"])
+        try it.answer(200, Self.nobody)
+        try it.press("pal-another")
+        try it.type("@noa", in: "pal-code")
+        try it.press("pal-add")
+        try it.answer(202, #"{"asked":{"name":"Noa","handle":"noa"}}"#)
+        #expect(it.words.contains { $0.contains("Add to Home Screen") })
+        try it.press("pings-got-it")
+        #expect(!it.words.contains { $0.contains("Add to Home Screen") } && it.words.contains("You've asked"))
+    }
+
+    @Test func aTabOnAnIPhoneSaysItBeforeTheWheel() throws {
+        var it = try FakeHost("hello", phone: ["pings": "homeScreen"])
+        try it.comeBack()
+        #expect(it.words.contains("Want to know when your pals poo?") && it.words.contains { $0.contains("Add to Home Screen") })
+        try it.press("pings-got-it")
+        #expect(it.phone["poopalz.pushAsked"] == .flag(true))
+        #expect(it.words.contains("To all 2 pals"))
+    }
+
     @Test func aBrokenInviteIsReadBeforeSomebodyComingBackGoesOn() throws {
         var it = try FakeHost("hello", phone: ["pings": "neverAsked"])
         try it.comeBack()

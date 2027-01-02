@@ -140,7 +140,7 @@ struct FirstRun: Page {
             guard saidYesTo == nil, let question = pushAsking.question else { return nil }
             if !isAlone { saidYesTo = question }
             return pushAsking.answered(true)
-        case ("press", "pings-no"):
+        case ("press", "pings-no"), ("press", "pings-got-it"):
             saidYesTo = nil
             if !isAlone { goOn() }
             return pushAsking.answered(false)
@@ -397,7 +397,7 @@ struct FirstRun: Page {
     }
 
     private var isAlone: Bool { step == .pal && pals.isEmpty }
-    private var pingsQuestion: String? { saidYesTo ?? pushAsking.question }
+    private var pingsQuestion: String? { saidYesTo ?? pushAsking.question ?? pushAsking.homeScreenQuestion }
     private func isAsking(_ what: (Asked) -> Bool) -> Bool { asked.values.contains(where: what) }
     private var isLookingAtPasted: Bool { isAsking { if case .inviter(let code, true) = $0 { code == lookingAt } else { false } } }
     private var isClaiming: Bool { isAsking { if case .claim = $0 { true } else { false } } }
@@ -498,7 +498,7 @@ struct FirstRun: Page {
             words("pal-later", isWaiting ? "You'll find who you asked in My Pals." : "You can invite pals any time."),
         ]
         return [heading("pal-title", isWaiting ? "You've asked" : "Who's your number two?")]
-            + (pushAsking.question.map { [pingsCard($0)] } ?? [])
+            + (pingsQuestion.map { [pingsCard($0)] } ?? [])
             + invites
             + [words("pal-words", isWaiting ? "Here's where everyone's at." : "One pal is all you need. Pick someone who'll laugh.")]
             + problem
@@ -519,7 +519,8 @@ struct FirstRun: Page {
 
     /// "Not now" stays while the phone asks its own question, because a browser's can stay up for good.
     private var pingsAnswers: [Node] {
-        [
+        guard pushAsking.homeScreenQuestion == nil else { return [homeScreen, button("pings-got-it", "Got it", "solid")] }
+        return [
             words("pings-words", "We'll only ping you when a pal drops one, reacts or joins you. Never ads, never your health details."),
             Node("Stack", "pings-answers", ["gap": "small"], [
                 Node("Screen.Button", "pings-yes", ["label": "Yes, ping me", "size": "lg", "busy": .flag(saidYesTo != nil)]),
@@ -528,9 +529,17 @@ struct FirstRun: Page {
         ]
     }
 
+    private var homeScreen: Node {
+        words("pings-words", "On an iPhone or iPad, pings only come once Poopalz is on your Home Screen. Tap Share, then Add to Home Screen, and open it from there. You'll sign in once more.")
+    }
+
     private func pingsCard(_ question: String) -> Node {
-        Node("Card", "pings", [:], [
-            heading("pings-question", question, level: 3),
+        let title = heading("pings-question", question, level: 3)
+        guard pushAsking.homeScreenQuestion == nil else {
+            return Node("Card", "pings", [:], [title, homeScreen, Node("Screen.Button", "pings-got-it", ["label": "Got it", "variant": "soft"])])
+        }
+        return Node("Card", "pings", [:], [
+            title,
             words("pings-words", "Only ever about your pals. Never ads."),
             Node("Stack", "pings-answers", ["direction": "horizontal", "gap": "small"], [
                 Node("Screen.Button", "pings-yes", ["label": "Yes, ping me"]),
