@@ -86,12 +86,7 @@ private func grouped(_ number: Double) -> String {
 extension Review {
     /// The one to show now from somebody's own log, by their device's clock, in the iPhone app's words.
     static func due(_ log: GutLog, asOf now: Date, by clock: DeviceClock) -> Review? {
-        let local = log.entries.map { entry in
-            var entry = entry
-            entry.at = clock.asUTC(entry.at)
-            return entry
-        }
-        return due(GutLog(entries: local), asOf: clock.asUTC(now), calendar: DeviceClock.calendar) { within, isYear in
+        due(clock.asUTC(log), asOf: clock.asUTC(now), calendar: DeviceClock.calendar) { within, isYear in
             let parts = DeviceClock.calendar.dateComponents([.year, .month], from: within)
             return isYear ? "\(parts.year ?? 0)" : months[(parts.month ?? 1) - 1]
         }

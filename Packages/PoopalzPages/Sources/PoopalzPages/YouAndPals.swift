@@ -11,7 +11,10 @@ import PoopalzRules
 ///
 /// It only reads. First run saved the account and the token, as the iPhone app does. The last pals heard of are the iPhone app's.
 struct YouAndPals {
-    struct You: Decodable, Equatable { var id, name: String }
+    struct You: Decodable, Equatable {
+        var id, name: String
+        var handle: String?
+    }
 
     enum Who: Equatable {
         case nobody, you(You)

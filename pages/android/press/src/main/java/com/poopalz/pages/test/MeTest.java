@@ -70,6 +70,10 @@ public class MeTest {
             see("💩 16");
             see("You noted blood recently.");
             picture(look + "-flags");
+            // It's right under the report's bars, which say their counts only to a screen reader.
+            see("Poopalz helps you notice and nudges you to check. It doesn't diagnose anything.");
+            assertTrue("the bars say nothing", phone.hasObject(By.desc("Your usual: 0 hard, 11 middle, 0 loose")));
+            picture(look + "-report");
             // The log it opens is the one that is here.
             press("Export my log");
             see("16 drops, with any Bristol types and things you noticed. Made on this device; you choose where it goes.");
