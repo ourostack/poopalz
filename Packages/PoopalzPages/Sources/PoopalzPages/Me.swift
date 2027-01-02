@@ -7,50 +7,55 @@ import PoopalzRules
 
 /// Me: your profile, your counts, your private Gut Report and your badges. Everything else opens from here.
 ///
-/// It's for a made-up person until pages keep a real log and account. `me?show=empty` is somebody who hasn't dropped one yet.
+/// With nobody signed in it's about a made-up person. `me?show=empty` is one who hasn't dropped one yet.
 struct Me: Page {
-    private var name = "Sam"
-    private var handle = "turd_ferguson"
-    private var log: GutLog
+    private var madeUpName = "Sam", madeUpHandle = "turd_ferguson"
+    private var madeUp: GutLog
+    private var yours = YourLog()
+    private var clock = DeviceClock()
     /// Nothing until the phone has said, and where it has no answer.
     private var dropDown: PingsDropDown?
     private var asked = 0
     private var next: Go?
 
     init(given: Value, now: Date) {
-        log = given["show"] == "empty" ? GutLog() : Self.madeUp(now: now)
+        madeUp = given["show"] == "empty" ? GutLog() : Self.madeUp(now: now)
     }
+
+    private var isMadeUp: Bool { yours.state == .nobody }
+    /// Nil while there's none to show. A made-up one, or days counted by another clock than theirs, would be worse than none.
+    private var log: GutLog? { isMadeUp ? madeUp : clock.isKnown ? yours.log : nil }
 
     // MARK: What happens
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
         case ("shown", _):
-            if event.value["show"] == "empty" { log = GutLog() }
-            return ask("look")
+            if event.value["show"] == "empty" { madeUp = GutLog() }
+            return yours.shown()
         case ("returned", _):
-            if event.id == "editprofile", let name = event.value["name"]?.text, let handle = event.value["handle"]?.text { (self.name, self.handle) = (name, handle) }
-            // They may have turned pings on there.
-            return ask("look")
+            if event.id == "editprofile", let name = event.value["name"]?.text, let handle = event.value["handle"]?.text { (madeUpName, madeUpHandle) = (name, handle) }
+            // They may have changed their log there, turned pings on or signed out.
+            return yours.shown()
+        case ("press", "me-retry"): return yours.shown()
         case ("press", "me-pings"): return ask("pings")
-        case ("press", "me-edit"): next = .open("editprofile", given: .fields(["name": .text(name), "handle": .text(handle)]))
+        case ("press", "me-edit"): next = .open("editprofile", given: .fields(["name": .text(madeUpName), "handle": .text(madeUpHandle)]))
         case ("press", "me-settings"): next = .open("settings")
         case ("press", "me-review"): next = .open("review")
-        case ("press", "me-log"): next = savedLog.map { .open("log", given: .fields(["log": $0])) }
+        case ("press", "me-log"): next = .open("log", given: madeUpToPass)
         case ("press", "me-ideas"): next = .open("ideas")
         case ("press", "me-sources"): next = .open("settings", given: .fields(["show": "sources"]))
-        case ("press", "me-export"): next = export
+        case ("press", "me-export"): if let log, log.count > 0 { next = .open("export", given: madeUpToPass) }
         default: break
         }
         return nil
     }
 
-    private var export: Go? {
-        guard log.count > 0, let savedLog else { return nil }
-        return .open("export", given: .fields(["name": .text(name), "log": savedLog]))
+    /// The made-up person and log, so the next page shows the same. A real one it reads for itself.
+    private var madeUpToPass: Value {
+        guard isMadeUp, let saved = try? JSONDecoder().decode(Value.self, from: JSONEncoder.poopalz.encode(madeUp)) else { return .nothing }
+        return .fields(["name": .text(madeUpName), "log": saved])
     }
-
-    private var savedLog: Value? { (try? JSONEncoder.poopalz.encode(log)).flatMap { try? JSONDecoder().decode(Value.self, from: $0) } }
 
     /// The job is described in `PoopingAsk.swift`.
     private mutating func ask(_ what: String) -> Job {
@@ -59,6 +64,16 @@ struct Me: Page {
     }
 
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        // First the log, then how the clock read at each time in it, then pings.
+        if YourLog.isMine(id) {
+            if let next = yours.answer(id, outcome) { return next }
+            guard !yours.isBusy else { return nil }
+            return clock.ask(about: (isMadeUp ? madeUp : yours.log ?? GutLog()).entries.map(\.at) + DeviceClock.weekAhead(of: now))
+        }
+        if DeviceClock.isMine(id) {
+            clock.answer(id, outcome)
+            return ask("look")
+        }
         guard case .value(let said, _) = outcome else { return nil }
         // Only the newest knows what they've since told the phone.
         if id.hasPrefix("\(asked) ") { dropDown = said["dropDown"]?.text.flatMap(PingsDropDown.init(rawValue:)) }
@@ -71,28 +86,22 @@ struct Me: Page {
         return next
     }
 
+    /// Today becomes yesterday.
+    func nextChange(after now: Date) -> Date? { clock.isKnown ? clock.midnight(after: now) : nil }
+
     // MARK: What it shows
 
     func page(now: Date) -> Node {
-        let hasLog = log.count > 0
-        return Node("Stack", "me", ["gap": "medium"], [heading("title", "Me", level: 1), profile]
-            + (hasLog ? [review] : [])
-            + [stats(now: now)]
-            + (hasLog ? [button("log", log.count == 1 ? "See your 1 drop" : "See all \(log.count) drops", "soft")] : [])
+        Node("Stack", "me", ["gap": "medium"], [heading("title", "Me", level: 1), profile]
+            + (log.map { counts($0, now: now) } ?? unread)
             + pings
             + [button("ideas", "Got an idea?", "soft")]
-            + worthChecking(now: now)
+            + (log.map { worthChecking($0, now: now) + [report($0, now: now)] } ?? [])
             + [
-                report(now: now),
                 words("not-a-doctor", "Poopalz helps you notice and nudges you to check. It doesn't diagnose anything."),
                 button("sources", "Where our health facts come from", "plain"),
-                card("doctor", [
-                    heading("doctor-title", "For your doctor", level: 2),
-                    words("doctor-why", "Export your log as a PDF or a spreadsheet and share it only if you choose to."),
-                    button("export", "Export my log", "soft", disabled: !hasLog),
-                ]),
             ]
-            + badges
+            + (log.map { [doctor($0)] + badges($0) } ?? [])
             + [card("club", [
                 heading("club-title", "The 45 Club", level: 2),
                 text("club-why", "Colorectal cancer screening starts at 45, and an at-home stool test counts. Bring a pal."),
@@ -101,22 +110,38 @@ struct Me: Page {
     }
 
     private var profile: Node {
-        card("profile", [
-            heading("name", name, level: 2),
-            words("handle", "@\(handle)"),
+        let you = isMadeUp ? YouAndPals.You(id: "", name: madeUpName, handle: madeUpHandle) : yours.you
+        let name = you?.name ?? (yours.state == .unread ? "You" : nil)
+        return card("profile", (name.map { [heading("name", $0, level: 2)] } ?? []) + (you?.handle.map { [words("handle", "@\($0)")] } ?? []) + [
             // "Edit profile" (`me-edit`) goes beside it once the kits draw `Screen.TextField`. Until then its page wouldn't show.
             button("settings", "Settings", "soft"),
         ])
     }
 
-    private var review: Node {
-        card("review-card", [heading("review-title", "Your 2026", level: 2), words("review-why", "In poo."), button("review", "See your 2026", "soft")])
+    private var unread: [Node] {
+        guard yours.state == .unread else { return [] }
+        return [
+            Node("Alert", "me-unread", ["title": "Your log can’t be read right now.", "text": "Nothing in it has been changed.", "tone": "warning"]),
+            button("retry", "Try again", "outline"),
+        ]
     }
 
-    private func stats(now: Date) -> Node {
+    private func counts(_ log: GutLog, now: Date) -> [Node] {
+        review(log, now: now) + [stats(log, now: now)]
+            + (log.count > 0 ? [button("log", log.count == 1 ? "See your 1 drop" : "See all \(log.count) drops", "soft")] : [])
+    }
+
+    /// With nobody signed in, the page it opens always shows the same made-up review, so this names that one.
+    private func review(_ log: GutLog, now: Date) -> [Node] {
+        guard let name = isMadeUp ? (log.count > 0 ? "2026" : nil) : Review.due(log, asOf: now, by: clock)?.name else { return [] }
+        return [card("review-card", [heading("review-title", "Your \(name)", level: 2), words("review-why", "In poo."), button("review", "See your \(name)", "soft")])]
+    }
+
+    private func stats(_ log: GutLog, now: Date) -> Node {
         func stat(_ id: String, _ value: String, _ label: String) -> Node { card(id, [heading("\(id)-value", value, level: 2), words("\(id)-label", label)]) }
         return Node("Stack", "me-stats", ["direction": "horizontal", "gap": "medium"], [
-            stat("count", "💩 \(log.count)", "Poo Count"), stat("streak", "🔥 \(log.streak(asOf: now, calendar: Self.calendar))", "day streak"),
+            stat("count", "💩 \(log.count)", "Poo Count"),
+            stat("streak", "🔥 \(clock.asUTC(log).streak(asOf: clock.asUTC(now), calendar: DeviceClock.calendar))", "day streak"),
         ])
     }
 
@@ -129,15 +154,15 @@ struct Me: Page {
         ])]
     }
 
-    private func worthChecking(now: Date) -> [Node] {
-        let flags = RedFlag.check(log, asOf: now, calendar: Self.calendar)
+    private func worthChecking(_ log: GutLog, now: Date) -> [Node] {
+        let flags = RedFlag.check(clock.asUTC(log), asOf: clock.asUTC(now), calendar: DeviceClock.calendar)
         guard !flags.isEmpty else { return [] }
         return [card("flags", [heading("flags-title", "Worth getting checked", level: 2)]
             + flags.enumerated().flatMap { [text("flag-\($0)", $1.words), source("flag-\($0)", $1.source)] }
             + [words("flags-why", "Most of the time it's something harmless, but a doctor should be the one to say so.")])]
     }
 
-    private func report(now: Date) -> Node {
+    private func report(_ log: GutLog, now: Date) -> Node {
         let report = GutReport(log: log, asOf: now)
         guard log.count > 0 else {
             return card("report", [
@@ -155,7 +180,15 @@ struct Me: Page {
             + (hasMix && report.baselineMix.total >= 3 ? [mix("mix-usual", "Your usual", report.baselineMix)] : []))
     }
 
-    private var badges: [Node] {
+    private func doctor(_ log: GutLog) -> Node {
+        card("doctor", [
+            heading("doctor-title", "For your doctor", level: 2),
+            words("doctor-why", "Export your log as a PDF or a spreadsheet and share it only if you choose to."),
+            button("export", "Export my log", "soft", disabled: log.count == 0),
+        ])
+    }
+
+    private func badges(_ log: GutLog) -> [Node] {
         let got = Badge.allCases.filter(log.badges.contains)
         guard !got.isEmpty else { return [] }
         return [card("badges", [heading("badges-title", "Badges", level: 2)] + got.flatMap {
@@ -177,13 +210,6 @@ struct Me: Page {
     private func button(_ id: String, _ label: String, _ variant: Prop, disabled: Bool = false) -> Node {
         Node("Screen.Button", "me-\(id)", ["label": .text(label), "variant": variant, "disabled": .flag(disabled)])
     }
-
-    /// The host sends the time zone's name, and Swift has no zone tables here, so days turn over in UTC for now.
-    private static let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        return calendar
-    }()
 
     /// Nobody's. This week is off their usual, so that what the page says then is there to see.
     private static func madeUp(now: Date) -> GutLog {

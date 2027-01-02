@@ -18,8 +18,8 @@ import Testing
     }
 
     @Test func withNothingDroppedItOnlySaysHowToStart() {
-        var page = Me(given: .nothing, now: now)
-        _ = page.hear(Event(id: "me", name: "shown", value: .fields(["show": "empty"])), now: now)
+        var page = Me(given: .nothing, now: now), phone = FakePhone()
+        serve(&phone, page.hear(Event(id: "me", name: "shown", value: .fields(["show": "empty"])), now: now), &page)
         let words = words(page)
         #expect(words.contains("💩 0") && words.contains("🔥 0") && words.contains { $0.hasPrefix("Drop your first one") })
         for gone in ["Your 2026", "Worth getting checked", "Badges"] { #expect(!words.contains(gone)) }
@@ -46,9 +46,9 @@ import Testing
 
     @Test(arguments: [("neverAsked", true), ("off", true), ("noBanners", false), ("inSummary", false), ("shows", false)])
     func itOffersPingsOnlyWhileTheyreOff(dropDown: String, offers: Bool) {
-        var page = Me(given: .nothing, now: now)
+        var page = Me(given: .nothing, now: now), phone = FakePhone()
         // Settings may have turned them on.
-        let look = page.hear(Event(id: "settings", name: "returned"), now: now)
+        let look = serve(&phone, page.hear(Event(id: "settings", name: "returned"), now: now), &page)
         #expect(!words(page).contains("Turn on pings"))
         _ = page.answer(look?.id ?? "", .value(.fields(["dropDown": .text(dropDown)]), bytes: []), now: now)
         #expect(words(page).contains("Turn on pings") == offers)
@@ -89,9 +89,14 @@ import Testing
 
     /// Through the brain, because what Edit profile goes back saying reaches Me through the tabs.
     @Test func whatIsSavedIsOnMe() throws {
+        struct Reply: Decodable { struct Job: Decodable { var id: String }; var jobs: [Job]? }
         var brain = Brain()
         func reply(_ message: String) throws -> String {
-            String(decoding: try brain.reply(to: Data(#"{"now":1800000000000,\#(message)}"#.utf8)), as: UTF8.self)
+            var said = try brain.reply(to: Data(#"{"now":1800000000000,\#(message)}"#.utf8))
+            while let job = try JSONDecoder().decode(Reply.self, from: said).jobs?.first {
+                said = try brain.reply(to: Data(#"{"now":1800000000000,"type":"answer","id":"\#(job.id)","result":{"ok":false,"error":"missing"}}"#.utf8))
+            }
+            return String(decoding: said, as: UTF8.self)
         }
         func press(_ id: String) throws -> String { try reply(#""type":"event","id":"\#(id)","event":"press""#) }
         func type(_ id: String, _ text: String) throws { _ = try reply(#""type":"event","id":"\#(id)","event":"change","value":{"text":"\#(text)","edit":1}"#) }
@@ -105,6 +110,79 @@ import Testing
         try type("editprofile-handle", " @Robin_P ")
         let saved = try press("editprofile-save")
         #expect(saved.contains(#""Robin""#) && saved.contains(#""@robin_p""#))
+    }
+
+    // MARK: Somebody who's signed in
+
+    @Test func signedInItsYourOwnLogAndNameByYourOwnClock() throws {
+        // Ten hours ahead of UTC these are three days running, as the last was after midnight. By UTC they're two.
+        var phone = FakePhone("sam", try log(["2027-01-13T10:00:00Z", "2027-01-14T10:00:00Z", "2027-01-14T15:00:00Z"])), page = Me(given: .nothing, now: now)
+        let shown = page.hear(Event(id: "me", name: "shown"), now: now)
+        #expect(!words(page).contains { $0.hasPrefix("💩") || $0 == "Sam" }, "the phone hasn't said whose")
+        serve(&phone, shown, &page, ahead: 600)
+        let said = words(page)
+        for right in ["Made-up", "@sam", "💩 3", "🔥 3", "See all 3 drops"] { #expect(said.contains(right), "no “\(right)”") }
+        #expect(!said.contains("Your 2026"), "no review is due")
+        // Ten hours ahead, midnight is at 14:00 by UTC.
+        #expect(page.nextChange(after: now) == ISO8601DateFormatter().date(from: "2027-01-15T14:00:00Z"))
+    }
+
+    @Test func aReviewThatsDueIsOnMe() throws {
+        let february = Date(timeIntervalSince1970: 1_801_500_000)
+        var phone = FakePhone("sam", try log((1...5).map { "2027-01-0\($0)T08:00:00Z" })), page = Me(given: .nothing, now: february)
+        serve(&phone, page.hear(Event(id: "me", name: "shown"), now: february), &page, at: february)
+        #expect(words(page.page(now: february)).contains("See your January"))
+    }
+
+    @Test func whatChangedOnAnotherPageIsThereWhenYouComeBack() throws {
+        var phone = FakePhone("sam", try log(["2027-01-15T07:00:00Z"])), page = Me(given: .nothing, now: now)
+        serve(&phone, page.hear(Event(id: "me", name: "shown"), now: now), &page)
+        #expect(words(page).contains("See your 1 drop"))
+        phone.files["gut-log.json"] = FakePhone.saved(try log(["2027-01-14T07:00:00Z", "2027-01-15T07:00:00Z"]))
+        serve(&phone, page.hear(Event(id: "log", name: "returned"), now: now), &page)
+        #expect(words(page).contains("💩 2") && words(page).contains("🔥 2"))
+        phone.settings["poopalz.account"] = nil
+        serve(&phone, page.hear(Event(id: "settings", name: "returned"), now: now), &page)
+        #expect(words(page).contains("💩 16") && words(page).contains("Sam"), "they signed out")
+    }
+
+    @Test(arguments: ["log", "export"]) func thePagesItOpensReadYourLogThemselves(name: String) throws {
+        var phone = FakePhone("sam", try log(["2027-01-15T07:00:00Z"])), page = Me(given: .nothing, now: now)
+        serve(&phone, page.hear(Event(id: "me", name: "shown"), now: now), &page)
+        _ = press(&page, "me-\(name)")
+        #expect(page.takeGo() == .open(name))
+    }
+
+    /// Nor the last person's.
+    @Test func aLogThatCantBeReadIsNeverAMadeUpOne() throws {
+        var phone = FakePhone("sam", try log(["2027-01-15T07:00:00Z"])), page = Me(given: .nothing, now: now)
+        serve(&phone, page.hear(Event(id: "me", name: "shown"), now: now), &page)
+        phone.signIn("robin")
+        phone.refuses = ["gut-log-robin.json": "locked"]
+        serve(&phone, page.hear(Event(id: "me", name: "shown"), now: now), &page)
+        #expect(find("me-unread", in: page.page(now: now)) != nil && words(page).contains("@robin"))
+        for gone in ["me-stats", "me-log", "me-export", "me-review"] { #expect(find(gone, in: page.page(now: now)) == nil, "\(gone)") }
+        phone.refuses = [:]
+        serve(&phone, press(&page, "me-retry"), &page)
+        #expect(find("me-unread", in: page.page(now: now)) == nil && words(page).contains("💩 0"))
+    }
+
+    /// Answers for the phone and its clock, and gives back the first job that's for neither.
+    @discardableResult
+    private func serve(_ phone: inout FakePhone, _ job: Job?, _ page: inout Me, ahead: Double = 0, at date: Date? = nil) -> Job? {
+        var next = job
+        while let job = next {
+            if let said = phone.answer(job) {
+                next = page.answer(job.id, said, now: date ?? now)
+            } else if case .ask("App.Export", let input, _) = job.work, let times = input["at"]?.list {
+                next = page.answer(job.id, .value(.fields(["minutes": .list(times.map { _ in .number(ahead) })]), bytes: []), now: date ?? now)
+            } else { return job }
+        }
+        return nil
+    }
+
+    private func log(_ times: [String]) throws -> GutLog {
+        GutLog(entries: try times.map { GutLogEntry(type: .goodOl, at: try #require(ISO8601DateFormatter().date(from: $0))) })
     }
 
     private func press(_ page: inout some Page, _ id: String) -> Job? { page.hear(Event(id: id, name: "press"), now: now) }
