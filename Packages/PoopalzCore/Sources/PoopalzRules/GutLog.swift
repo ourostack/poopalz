@@ -226,6 +226,9 @@ public struct GutLog: Codable, Sendable, Equatable {
         return log
     }
 
+    /// Every kind of poo in it, by name, one from a newer app included.
+    public var kinds: Set<String> { Set(entries.map(\.kind)) }
+
     /// The Poo Count: every drop ever logged.
     public var count: Int { entries.count }
 
