@@ -107,6 +107,7 @@ public struct Brain {
             // The page that asked may be under another by now, or gone.
             guard let asked = working.removeValue(forKey: id) else { break }
             let outcome = outcome(of: asked.job.work, message.result, packet.bytes)
+            if asked.job.work == .save(setting: SavedAccount.onboarded, .flag(true)), case .value = outcome { counts.cameIn(now: now) }
             if asked.page == Self.forCounts {
                 counting = counts.answer(outcome, now: now)
             } else if let place = open.firstIndex(where: { $0.number == asked.page }) {

@@ -61,6 +61,24 @@ import Testing
         #expect(host.counted == ["opened", "first_app"])
     }
 
+    @Test(arguments: [false, true]) func somebodyNewIsCountedOnceTheyreIn(isOff: Bool) throws {
+        var it = try FakeHost("hello", phone: isOff ? ["poopalz.countingOff": .flag(true)] : [:])
+        try it.press("hello-start")
+        try it.askForCode()
+        try it.letIn(#"{"proof":"made-up","foundBy":["email"]}"#)
+        try it.type("Sam", in: "signin-name")
+        try it.press("signin-join")
+        #expect(it.counted.isEmpty)
+        try it.answer(201, #"{"token":"made-up","id":"SAM","name":"Sam"}"#)
+        #expect(it.counted == (isOff ? [] : ["signup_done"]))
+        try it.answer(200, #"{"pals":[],"requests":[],"asked":[]}"#)
+        try it.press("pal-solo")
+        #expect(it.phone["poopalz.onboarded"] == .flag(true))
+        #expect(it.counted == (isOff ? [] : ["signup_done", "opened", "first_app"]), "Also when they never come back.")
+        try it.tell(["type": "life", "state": "foreground"])
+        #expect(it.counted.count == (isOff ? 0 : 3))
+    }
+
     @Test(arguments: [(false, ["signup_done"]), (true, [])]) func anAccountIsCountedOnceItsMade(isOff: Bool, counted: [String]) throws {
         var signIn = SignIn()
         #expect(signIn.takeCounts().isEmpty)

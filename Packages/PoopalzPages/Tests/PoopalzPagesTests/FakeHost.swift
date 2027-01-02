@@ -19,6 +19,8 @@ struct FakeHost {
     var job: Asked?
     /// Every request so far, also one whose answer no page waits for.
     private(set) var requests: [String] = []
+    /// What was counted. Our server never gets it.
+    private(set) var counted: [String] = []
     /// The phone's settings, and its `pings`. `says` is what somebody answers to its own question; without it, the question stays up.
     var phone: [String: Value] = [:]
     /// What the phone keeps besides, by name.
@@ -90,6 +92,9 @@ struct FakeHost {
         for asked in jobs {
             let input = try #require(asked["input"] as? [String: Any]), id = try #require(asked["id"] as? String), kind = try #require(asked["kind"] as? String)
             if let url = input["url"] as? String { requests.append("\(input["method"] as? String ?? "GET") \(url.replacingOccurrences(of: "https://api.poopalz.com", with: ""))") }
+            if (input["url"] as? String)?.hasSuffix("/v1/events") == true, let body = input["body"] as? Int {
+                counted.append(try #require(JSONDecoder().decode([String: String].self, from: reply.bytes[body])["name"]))
+            }
             let said = try phoneAnswers ? keeps(kind, input, reply.bytes) ?? phoneSays(kind, input).map { ($0, []) } : nil
             if let said {
                 let waiting = job, focus = focus, say = last["say"]

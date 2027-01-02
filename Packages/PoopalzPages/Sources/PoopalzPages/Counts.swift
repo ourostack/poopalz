@@ -12,8 +12,9 @@ import PoopalzRules
 struct Counts {
     private enum Asked { case off, account, onboarded, comingBack, told }
 
-    /// Since when the app has been away, or nothing while it's up.
+    /// Since when the app has been away, or nothing while it's up and that has been counted.
     private var away: Date? = .distantPast
+    private var isUp = false
     /// A visit that isn't counted yet, by how long the app had been away.
     private var visit: Date?
     private var events: [ProductEvent] = []
@@ -27,6 +28,7 @@ struct Counts {
 
     /// A quick look at something else in between isn't another visit.
     mutating func cameUp(now: Date) {
+        isUp = true
         guard let since = away else { return }
         away = nil
         if now.timeIntervalSince(since) > 300 { visit = since }
@@ -34,9 +36,13 @@ struct Counts {
 
     /// A start doesn't say so when the app never came up, such as for a push. That comes right after it, before anything is counted.
     mutating func wentAway(now: Date) {
+        isUp = false
         if away == nil { away = visit ?? now }
         visit = nil
     }
+
+    /// Somebody is through first run, so this is a visit after all. Somebody who never comes back would otherwise never be counted.
+    mutating func cameIn(now: Date) { if isUp { cameUp(now: now) } }
 
     mutating func add(_ happened: [ProductEvent]) { events += happened }
 
@@ -89,7 +95,7 @@ struct Counts {
         return .read(setting: key)
     }
 
-    /// Nobody is signed in and through first run yet. Once somebody is, the next time the app comes up is a visit.
+    /// Nobody is signed in and through first run yet.
     private mutating func later() -> Job.Work? {
         if let visit, away == nil { away = visit }
         visit = nil
