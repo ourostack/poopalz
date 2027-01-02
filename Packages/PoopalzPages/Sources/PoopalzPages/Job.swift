@@ -60,7 +60,7 @@ enum Outcome: Equatable {
 }
 
 extension Job {
-    static let api = "https://api.poopalz.com"
+    static let api = "http://127.0.0.1:8791"
 
     /// As the host reads it. Its bytes go in `bytes`, after those of other jobs in the same reply, and their places go here.
     func written(bytes: inout [Data]) -> Written {
