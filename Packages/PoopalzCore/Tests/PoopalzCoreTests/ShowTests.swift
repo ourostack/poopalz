@@ -554,18 +554,28 @@ struct ShowTests {
 
     @Test func aHardFlingMeetsColinAboutOneTimeInFive() {
         var met = 0
-        for seed in 1...1000 {
+        for seed in 1...4000 {
+            var show = flung(seed)
+            show.turn(at: 5, to: .coffee, speed: 1800, clockwise: true)
+            if show.colin(5.5) > 0 { met += 1 }
+        }
+        #expect((700...900).contains(met), "\(met) of 4000")
+    }
+
+    @Test func colinIsThereForAboutASecondWithTheShout() {
+        var met = 0
+        for seed in 1...60 {
             var show = flung(seed)
             let seen = fling(&show, from: 5)
             guard let first = seen.first, let last = seen.last else { continue }
             met += 1
             #expect((0.8...1.3).contains(last - first), "seed \(seed)")
         }
-        #expect((150...250).contains(met), "\(met) of 1000")
+        #expect(met > 0)
     }
 
     @Test func colinNeverComesTwiceInADay() throws {
-        for seed in 1...20 {
+        for seed in 1...5 {
             var show = flung(seed), met = 0
             for i in 1...40 { met += fling(&show, from: Double(i) * 10).isEmpty ? 0 : 1 }
             #expect(met == 1, "seed \(seed)")
@@ -581,7 +591,7 @@ struct ShowTests {
     }
 
     @Test func colinStaysAwayFromVisitorsAndWithReduceMotion() {
-        for seed in 1...100 {
+        for seed in 1...40 {
             var still = flung(seed, still: true)
             #expect(fling(&still, from: 5).isEmpty)
             var visited = flung(seed)

@@ -48,6 +48,35 @@ import Testing
         #expect(!wait(stage, 200))
     }
 
+    /// True if Colin turned up.
+    private func fling(_ stage: ShowStage) -> Bool {
+        stage.turn(to: .coffee, speed: 1800, clockwise: true)
+        clock.now += 0.1
+        let came = stage.frame(at: clock.now, points: 1).items.contains { item in
+            guard case .shape(let shape) = item else { return false }
+            return shape.id.hasPrefix("colin")
+        }
+        stage.turn(to: .beer, speed: 0, clockwise: true)
+        stage.land(on: .beer)
+        wait(stage, 5)
+        return came
+    }
+
+    @Test func colinIsRememberedWhenTheAppIsClosed() {
+        var stage = stage()
+        look(stage)
+        wait(stage, 5)
+        #expect((1...40).contains { _ in fling(stage) })
+        look(stage, false)
+        stage = self.stage()
+        look(stage)
+        wait(stage, 5)
+        #expect(!(1...40).contains { _ in fling(stage) })
+        // Left open past midnight.
+        clock.now += 86_400
+        #expect((1...40).contains { _ in fling(stage) })
+    }
+
     /// A slow Mac can stall for seconds, and by then a visitor is talking.
     @Test func heHoldsALineEvenIfAStallRanPastIt() {
         let stage = ShowStage(defaults: defaults, seed: 1, holds: "Lift the lid", now: { [clock] in MainActor.assumeIsolated { clock.now } })
