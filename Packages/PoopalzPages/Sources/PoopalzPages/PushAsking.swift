@@ -9,7 +9,8 @@ import PoopalzRules
 /// answers, and returns the job each gives back.
 ///
 /// The app asks the phone, as a job called `App.Pings`. Its `do` is `look`, or `ask` for the phone's own question, and both answer
-/// `{pings}`: `neverAsked`, `on` or `off`. Where there are none to ask for, it says `unsupported`.
+/// `{pings}`: `neverAsked`, `on` or `off`. A browser tab on an iPhone or iPad says `homeScreen`, because pings come only to a page
+/// that's on the Home Screen. Where there are none to ask for, it says `unsupported`.
 struct PushAsking {
     /// By the names and in the form the iPhone app has always had.
     private enum Kept: String, CaseIterable { case asked = "poopalz.pushAsked", askedAtDrop = "poopalz.pushAskedAtDrop" }
@@ -28,8 +29,13 @@ struct PushAsking {
     private static let work = "pings", asking = "pings-ask"
 
     /// The question to show now.
-    var question: String? {
-        guard let ask, kept[.asked] != nil, kept[isAfterDrop ? .askedAtDrop : .asked] == false, pings == "neverAsked" else { return nil }
+    var question: String? { question(when: "neverAsked") }
+
+    /// The same question, where the way to a yes is adding Poopalz to the Home Screen. `answered(false)` once they've read how.
+    var homeScreenQuestion: String? { question(when: "homeScreen") }
+
+    private func question(when pings: String) -> String? {
+        guard let ask, kept[.asked] != nil, kept[isAfterDrop ? .askedAtDrop : .asked] == false, self.pings == pings else { return nil }
         return ask.question
     }
 
@@ -50,7 +56,7 @@ struct PushAsking {
 
     /// "Yes, ping me" or "Not now". The second answer is the last time it's asked.
     mutating func answered(_ isYes: Bool) -> Job? {
-        guard question != nil else { return nil }
+        guard question != nil || homeScreenQuestion != nil else { return nil }
         ask = nil
         let said: Kept = kept[.asked] == true ? .askedAtDrop : .asked
         kept[said] = true
