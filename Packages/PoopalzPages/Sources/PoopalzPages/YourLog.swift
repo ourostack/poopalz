@@ -28,7 +28,8 @@ struct YourLog {
     /// The account id of whoever is signed in.
     var id: String? { who.id }
     /// What whoever is signed in is called.
-    var name: String? { if case .you(let you) = who { you.name } else { nil } }
+    var name: String? { you?.name }
+    var you: YouAndPals.You? { if case .you(let you) = who { you } else { nil } }
     /// There is a change the phone doesn't have.
     var isUnsaved: Bool { keeper.map { $0.kept != $0.changes } ?? false }
     /// It still has something to ask the phone.

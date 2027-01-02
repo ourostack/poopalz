@@ -26,6 +26,8 @@ struct FakeHost {
     /// The settings, keys and files it won't let go of or read.
     var locked: Set<String> = []
     var hasExport = false
+    /// iOS has a copy of the drops waiting to go.
+    var hasDropsAsleep = false
     /// Without this, the test answers for the phone too.
     private let phoneAnswers: Bool
 
@@ -107,6 +109,11 @@ struct FakeHost {
         func failed(_ why: String) -> ([String: Any], [Data]) { (["ok": false, "error": why], []) }
         if kind == "App.Export", input["do"] as? String == "forget" {
             hasExport = false
+            return done()
+        }
+        if kind == "App.SendAsleep" {
+            // While somebody is still signed in, so the next one can't be who it goes as.
+            if (input["items"] as? [Any])?.isEmpty == true, keys["api-token"] != nil { hasDropsAsleep = false }
             return done()
         }
         if kind == "file-list" { return done(files.keys.filter { !$0.contains("/") }.sorted()) }
