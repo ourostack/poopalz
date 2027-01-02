@@ -31,6 +31,10 @@ struct YourLog {
     var name: String? { if case .you(let you) = who { you.name } else { nil } }
     /// There is a change the phone doesn't have.
     var isUnsaved: Bool { keeper.map { $0.kept != $0.changes } ?? false }
+    /// The log here is the one the phone has. It isn't from when the page shows again until the file has been read again, which may
+    /// fail, and another page may have changed it.
+    var isAsSaved: Bool { isReadAgain && !isUnsaved }
+    private var isReadAgain = false
     /// It still has something to ask the phone.
     var isBusy: Bool { doing != nil }
 
@@ -67,6 +71,7 @@ struct YourLog {
     /// save what couldn't be.
     mutating func shown() -> Job {
         keeper?.stop()
+        isReadAgain = false
         if keeper == nil, state != .nobody || count == 0 { state = .reading }
         (foldedShelf, foldedLoose) = (false, false)
         return setting("poopalz.account", .account)
@@ -184,7 +189,7 @@ struct YourLog {
     }
 
     private mutating func opened() -> Job? {
-        state = .open
+        (state, isReadAgain) = (.open, true)
         return isUnsaved ? startSaving() : tidy()
     }
 
