@@ -80,6 +80,9 @@ struct Toilet: Page {
     mutating func hear(_ event: Event, now: Date) -> Job? {
         if event.name == "press" { press(event.id, now: now) }
         if event.name == "returned", event.id == "metoo" { sendToo(event.value["kind"]?.text.flatMap(PooType.init(rawValue:)), now: now) }
+        if event.name == "news", event.id == "loo", let joining = event.value["joining"]?.text {
+            put(event.value["kind"]?.text.flatMap(PooType.init(rawValue:)), joining: joining, now: now)
+        }
         return nil
     }
 
@@ -96,17 +99,28 @@ struct Toilet: Page {
     private mutating func sendToo(_ kind: PooType?, now: Date) {
         defer { joining = nil }
         guard let kind, let joining else { return }
+        put(kind, joining: joining, now: now)
+        go = .open("loo", given: .fields(["joining": .text(joining), "kind": .text(kind.rawValue), "pals": pals, "name": .text(me.name)]))
+    }
+
+    /// Your "me too" to a pal's drop. A 🚨 that lands becomes what it was, and a false alarm goes.
+    private mutating func put(_ kind: PooType?, joining: String, now: Date) {
+        let id = "\(joining)-too", old = items.firstIndex { $0.id == id }
         joined.insert(joining)
-        items.insert(FeedItem(id: "\(joining)-too", from: me, type: kind, at: now, mine: true), at: 0)
-        go = .open("loo", given: .fields(["kind": .text(kind.rawValue), "pals": pals, "name": .text(me.name)]))
+        switch (kind, old) {
+        case (let kind?, let old?): items[old].type = kind
+        case (let kind?, nil): items.insert(FeedItem(id: id, from: me, type: kind, at: now, mine: true), at: 0)
+        case (nil, let old?): items.remove(at: old)
+        case (nil, nil): break
+        }
     }
 
     private var pals: Value { .number(Double(duos.count)) }
 
     private func bargeIn(on item: FeedItem) -> Go {
-        let host = PlayPerson(seat: 0, poo: true, name: item.from.name, kind: item.type)
+        let host = PlayPerson(seat: 0, poo: item.type != .warning, name: item.from.name, kind: item.type)
         let people = (try? JSONDecoder().decode(Value.self, from: JSONEncoder().encode([host]))) ?? .list([])
-        return .open("loo", given: .fields(["pal": .text(item.from.name), "people": people, "pals": pals, "name": .text(me.name)]))
+        return .open("loo", given: .fields(["joining": .text(item.id), "pal": .text(item.from.name), "people": people, "pals": pals, "name": .text(me.name)]))
     }
 
     mutating func press(_ id: String, now: Date) {

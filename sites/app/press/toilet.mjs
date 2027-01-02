@@ -30,6 +30,6 @@ export default async function ({ page, see, picture }) {
   await meToo.click();
   await page.getByRole("slider", { name: "Poo wheel" }).press("Enter");
   await page.clock.runFor("00:02");
-  await page.getByRole("button", { name: "That's it, with #good'ol" }).click();
+  await page.getByRole("button", { name: "Send it, with #good'ol" }).click();
   await page.getByRole("button", { name: "Flush 🚽" }).waitFor();
 }

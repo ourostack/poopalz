@@ -58,7 +58,7 @@ import Testing
         toilet.press("d-metoo", now: now)
         _ = toilet.takeGo()
         _ = toilet.hear(Event(id: "metoo", name: "returned", value: .fields(["kind": "spicy"])), now: now)
-        #expect(toilet.takeGo() == .open("loo", given: .fields(["kind": "spicy", "pals": .number(0), "name": .text(me.name)])))
+        #expect(toilet.takeGo() == .open("loo", given: .fields(["joining": "d", "kind": "spicy", "pals": .number(0), "name": .text(me.name)])))
         #expect(toilet.items.map(\.type) == [.spicy, .baby] && toilet.items[0].mine)
         #expect(!ids(toilet.page(now: now)).contains("d-metoo"))
     }
@@ -82,6 +82,27 @@ import Testing
         toilet.items[0].here = nil
         toilet.press("d-barge", now: now)
         #expect(toilet.takeGo() == nil)
+    }
+
+    /// The phone's own back closes the loo without asking it, so the feed hears of your drop when you drop it.
+    @Test func meTooInThePalsLooCountsInTheFeed() throws {
+        var toilet = holding(FeedItem(id: "d", from: maya, type: .warning, at: now, mine: false, here: true))
+        toilet.press("d-barge", now: now)
+        guard case .open("loo", let given)? = toilet.takeGo() else { Issue.record("It opened no loo"); return }
+        var loo = Loo(given: given, now: now)
+        #expect(given["people"]?.list?.first?["poo"]?.flag == false)
+        #expect(loo.takeNews() == nil)
+        func say(_ kind: Value) throws {
+            _ = loo.hear(Event(id: "metoo", name: "returned", value: .fields(["kind": kind])), now: now)
+            let news = loo.takeNews()
+            _ = toilet.hear(Event(id: "loo", name: "news", value: try #require(news)), now: now)
+        }
+        try say("warning")
+        #expect(toilet.items.map(\.type) == [.warning, .warning] && !ids(toilet.page(now: now)).contains("d-metoo"))
+        try say("spicy")
+        #expect(toilet.items.map(\.type) == [.spicy, .warning])
+        _ = toilet.hear(Event(id: "loo", name: "news", value: .fields(["joining": "d", "kind": .nothing])), now: now)
+        #expect(toilet.items.map(\.id) == ["d"] && !ids(toilet.page(now: now)).contains("d-metoo"))
     }
 
     @Test func anEmptyToiletSendsYouToTheWheel() {
