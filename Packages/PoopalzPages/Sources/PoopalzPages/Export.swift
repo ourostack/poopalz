@@ -20,17 +20,24 @@ import PoopalzRules
 struct Export: Page {
     private enum File: String { case pdf, csv }
 
-    private let name: String
-    /// Nil when the one this was given can't be read. Somebody else's made-up log would be worse than none.
-    private let log: GutLog?
-    private var making: File?
+    /// Whose log it shows, and that log, with nobody signed in. The log is nil when the one this was given can't be read.
+    private let madeUpName: String
+    private let madeUp: GutLog?
+    private var yours = YourLog()
+    /// The file it's making, and the log as it was when they asked for it, which the clock's answers are about.
+    private var making: (file: File, log: GutLog, name: String, isMadeUp: Bool)?
     private var failed = false
     private var asked = 0
 
-    /// `name` is whose log it is, and `log` is the log as it's saved. Without one it has a made-up log.
+    private var isMadeUp: Bool { yours.state == .nobody }
+    /// Nil while there's none to show. Somebody else's log, or a made-up one, would be worse than none.
+    private var log: GutLog? { isMadeUp ? madeUp : yours.log }
+
+    /// `name` is whose log it is, and `log` is a made-up log as it would be saved, for when nobody is signed in. Without one it has
+    /// its own.
     init(given: Value, now: Date) {
-        name = given["name"]?.text ?? "Me"
-        log = given["log"].map { try? JSONDecoder.poopalz.decode(GutLog.self, from: JSONEncoder().encode($0)) } ?? Self.madeUp
+        madeUpName = given["name"]?.text ?? "Me"
+        madeUp = given["log"].map { try? JSONDecoder.poopalz.decode(GutLog.self, from: JSONEncoder().encode($0)) } ?? Self.nobodys
     }
 
     static func drops(_ count: Int) -> String { count == 1 ? "1 drop" : "\(count) drops" }
@@ -38,12 +45,15 @@ struct Export: Page {
     // MARK: What happens
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
-        guard event.name == "press", making == nil, let log else { return nil }
+        if event.name == "shown" { return yours.shown() }
+        guard event.name == "press", making == nil, let log, log.count > 0 else { return nil }
+        let file: File
         switch event.id {
-        case "export-pdf": making = .pdf
-        case "export-csv": making = .csv
+        case "export-pdf": file = .pdf
+        case "export-csv": file = .csv
         default: return nil
         }
+        making = (file, log, isMadeUp ? madeUpName : yours.name ?? "Me", isMadeUp)
         failed = false
         return ask("times", ["at": .list((log.entries.map(\.at) + [now]).map { .number(($0.timeIntervalSince1970 * 1000).rounded()) })])
     }
@@ -54,7 +64,13 @@ struct Export: Page {
     }
 
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
-        guard let file = making, let log, id.hasPrefix("\(asked) ") else { return nil }
+        if YourLog.isMine(id) {
+            let next = yours.answer(id, outcome)
+            // Somebody else signed in, or they signed out, while it was being made. It isn't theirs to share.
+            if let making, log == nil || making.isMadeUp != isMadeUp { self.making = nil }
+            return next
+        }
+        guard let (file, log, name, _) = making, id.hasPrefix("\(asked) ") else { return nil }
         switch outcome {
         case .value(let said, _):
             guard id.hasSuffix(" times") else { break }
@@ -63,7 +79,7 @@ struct Export: Page {
                 failed = true
                 break
             }
-            return ask(file.rawValue, file == .csv ? csv(log, minutes) : pdf(log, words))
+            return ask(file.rawValue, file == .csv ? csv(log, minutes) : pdf(log, name, words))
         // They closed the share sheet, or the app.
         case .failed("cancelled"): break
         case .failed: failed = true
@@ -78,7 +94,7 @@ struct Export: Page {
         return ["name": "Poopalz gut log.csv", "text": .text(LogExport.csv(log) { Int((ahead[$0.id] ?? 0) * 60) })]
     }
 
-    private func pdf(_ log: GutLog, _ words: [String]) -> [String: Value] {
+    private func pdf(_ log: GutLog, _ name: String, _ words: [String]) -> [String: Value] {
         // Some systems put a narrow space before AM and PM, which not every font has.
         let words = words.map { $0.replacing("\u{202F}", with: " ") }
         let report = Report(log: log, name: name, when: words, made: words.last ?? "")
@@ -91,11 +107,17 @@ struct Export: Page {
         Node("Stack", "export", ["gap": "medium"], [
             button("back", "Back", "plain"),
             Node("Heading", "export-title", ["text": "For your doctor", "level": 1]),
-        ] + (log.map(offer) ?? [Node("Alert", "export-unread", ["title": "Your log can’t be read right now.", "text": "Go back and try again.", "tone": "warning"])]))
+        ] + (log.map(offer) ?? (yours.state == .reading ? [] : [Node("Alert", "export-unread", ["title": "Your log can’t be read right now.", "text": "Go back and try again.", "tone": "warning"])])))
     }
 
     private func offer(_ log: GutLog) -> [Node] {
-        [
+        guard log.count > 0 else {
+            return [
+                Node("Heading", "export-empty-title", ["text": "Nothing logged yet", "level": 2]),
+                Node("Text", "export-empty-words", ["text": "Drop your first one and your log starts here.", "tone": "muted"]),
+            ]
+        }
+        return [
             Node("Text", "export-what", ["text": "\(Self.drops(log.count)), with any Bristol types and things you noticed. Made on this device; you choose where it goes.", "tone": "muted"]),
             button("export-pdf", "Share PDF", "solid", file: .pdf),
             button("export-csv", "Share spreadsheet (CSV)", "soft", file: .csv),
@@ -103,11 +125,11 @@ struct Export: Page {
     }
 
     private func button(_ id: String, _ label: Prop, _ variant: Prop, file: File? = nil) -> Node {
-        Node("Screen.Button", id, ["label": label, "variant": variant, "busy": .flag(file != nil && file == making), "disabled": .flag(file != nil && making != nil && file != making)])
+        Node("Screen.Button", id, ["label": label, "variant": variant, "busy": .flag(file != nil && file == making?.file), "disabled": .flag(file != nil && making != nil && file != making?.file)])
     }
 
     /// Nobody's.
-    private static let madeUp: GutLog = {
+    private static let nobodys: GutLog = {
         func entry(_ day: Int, _ type: PooType, _ bristol: BristolType? = nil, _ notices: Set<GutNotice> = [], _ ate: Set<Food>? = nil) -> GutLogEntry {
             GutLogEntry(type: type, at: Date(timeIntervalSince1970: 1_798_000_000 - Double(day) * 90_000), bristol: bristol, notices: notices, ate: ate)
         }
