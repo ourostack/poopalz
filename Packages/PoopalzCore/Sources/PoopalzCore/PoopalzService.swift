@@ -222,20 +222,6 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct DeviceBody: Encodable { var apnsToken: String; var environment: String }
     private struct InviteBody: Encodable { var inviteCode: String }
     private struct ReactionBody: Encodable { var emoji: String?; var picture: String?; var thrown: Bool? }
-    private struct DropBody: Encodable {
-        var type: PooType
-        var to: Audience
-        var clientId: String?
-        var at: Date?
-        var with: String?
-        var too: String?
-        var day: String
-        var loo: Company?
-        var line: Int?
-        var words: String?
-        var brewed: String?
-        var earlier: Bool?
-    }
     private struct MoveBody: Encodable { var at: Date }
     private struct PalBody: Decodable { var pal: Pal }
     private struct AskBody: Encodable { var handle: String }
@@ -246,7 +232,6 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct MuteBody: Encodable { var muted: Bool }
     private struct FindableBody: Encodable { var findable: Bool; var byPhone = true }
     private struct MadeInvite: Decodable { var invite: Invite }
-    private struct DropResponse: Decodable { var drop: Drop }
     private struct ExistsBody: Decodable { var exists: Bool }
     private struct Empty: Decodable {}
 
@@ -420,18 +405,17 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     public func sendDrop(type: PooType, to audience: Audience, clientID: String?, at: Date?, live: String?, too: String?, loo: Company?, says: Says, brewed: String?) async throws -> Drop {
-        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientId: clientID, at: at, with: live, too: too, day: Self.day(at ?? .now), loo: loo, line: says.line, words: says.words, brewed: brewed), repeatable: clientID != nil)
+        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientID: clientID, at: at, with: live, too: too, day: Self.day(at ?? .now), loo: loo, says: says, brewed: brewed), repeatable: clientID != nil)
         return body.drop
     }
 
     /// What sends a drop that's waiting, for iOS to send by itself.
     public func request(sending drop: OutboxDrop) throws -> URLRequest {
-        let says = drop.says ?? Says()
-        return try request("POST", "/v1/drops", body: DropBody(type: drop.type, to: drop.audience, clientId: drop.id, at: drop.at, too: drop.too, day: Self.day(drop.at), line: says.line, words: says.words, brewed: drop.brewed, earlier: drop.earlier), authorized: true)
+        try request("POST", "/v1/drops", body: DropBody(drop, day: Self.day(drop.at)), authorized: true)
     }
 
     public func sendEarlier(type: PooType, to audience: Audience, clientID: String, at: Date, says: Says) async throws -> Drop {
-        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientId: clientID, at: at, day: Self.day(at), line: says.line, words: says.words, earlier: true), repeatable: true)
+        let body: DropResponse = try await send("POST", "/v1/drops", body: DropBody(type: type, to: audience, clientID: clientID, at: at, day: Self.day(at), says: says, earlier: true), repeatable: true)
         return body.drop
     }
 
@@ -579,24 +563,5 @@ extension PoopalzService {
     /// A drop sent now, with no outbox key.
     public func sendDrop(type: PooType, to audience: Audience) async throws -> Drop {
         try await sendDrop(type: type, to: audience, clientID: nil, at: nil, live: nil, too: nil, loo: nil, says: Says(), brewed: nil)
-    }
-}
-
-extension Audience: Codable {
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if let all = try? container.decode(String.self), all == "all" {
-            self = .all
-        } else {
-            self = .pals(try container.decode([String].self))
-        }
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        switch self {
-        case .all: try container.encode("all")
-        case .pals(let ids): try container.encode(ids)
-        }
     }
 }

@@ -75,33 +75,6 @@ public struct PalList: Codable, Sendable, Equatable {
     }
 }
 
-/// Who a drop goes to.
-public enum Audience: Sendable, Equatable, Hashable {
-    case all
-    case pals([String])
-}
-
-/// A drop as the API returns it after sending.
-public struct Drop: Codable, Sendable, Equatable {
-    public var id: String
-    public var type: PooType
-    public var at: Date
-    /// How many pals it went to.
-    public var recipientCount: Int?
-    /// Your own words, if they went with it.
-    public var words: String?
-    /// The line of ours your pals were sent, when they weren't your own words.
-    public var ourLine: String?
-
-    public init(id: String, type: PooType, at: Date, recipientCount: Int? = nil, words: String? = nil, ourLine: String? = nil) {
-        (self.words, self.ourLine) = (words, ourLine)
-        self.id = id
-        self.type = type
-        self.at = at
-        self.recipientCount = recipientCount
-    }
-}
-
 /// One page of the feed.
 public struct FeedPage: Codable, Sendable, Equatable {
     public var items: [FeedItem]
