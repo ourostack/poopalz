@@ -13,7 +13,7 @@ public class WhenItFails extends RunListener {
     public void testFailure(Failure failure) {
         try {
             UiDevice phone = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
-            String name = "failed-" + failure.getDescription().getTestClass().getSimpleName();
+            String name = "failed-" + failure.getDescription().getTestClass().getSimpleName() + "-" + failure.getDescription().getMethodName();
             phone.executeShellCommand("screencap -p /sdcard/" + name + ".png");
             File parts = new File(InstrumentationRegistry.getInstrumentation().getContext().getExternalFilesDir(null), name + ".xml");
             phone.dumpWindowHierarchy(parts);

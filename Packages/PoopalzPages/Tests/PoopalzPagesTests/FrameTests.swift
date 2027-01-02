@@ -63,6 +63,13 @@ struct FrameTests {
         #expect(titles(android) == 0)
     }
 
+    @Test(arguments: [nil, false, true]) func aPageSaysWhetherItCanBePulledDown(isRefreshing: Bool?) {
+        let frame = Frame(given: .fields(["tab": "pals"]), now: now, kit: .bar) { name, _, _ in Spy(name: name, given: "", isRefreshing: isRefreshing) }
+        let page = frame.page(now: now)
+        #expect(page.props["refreshable"] == isRefreshing.map { _ in true })
+        #expect(page.props["refreshing"] == isRefreshing.map(Prop.flag))
+    }
+
     @Test func thePlatformsOwnTabsChooseATab() {
         var frame = Frame(given: .fields(["tab": "drop"]), now: now, kit: .barAndTabs) { name, _, _ in Spy(name: name, given: "") }
         func select(_ tab: Value) -> Event { Event(id: "frame", name: "select", value: .fields(["tab": tab])) }
@@ -284,6 +291,7 @@ struct FrameTests {
     private struct Spy: Page {
         var name: String
         var given: String
+        var isRefreshing: Bool?
         var heard: [String] = []
         var go: Go?
         var isFoldedShut = false

@@ -893,6 +893,7 @@ public struct Show: Sendable {
             say(t, Self.fill(pick("gossip.\(visitor.kind.rawValue)", Lines.gossip[visitor.kind] ?? ["{n} went."]), visitor.name), 3.6)
             cue(t + 1.7, .overheard, .visit)
             cue(t + 3.8, .home(.me), .visit)
+            if let question { cue(t + 3.8, .question(question)) }
             rest(t + 3)
         // He's just worked out he's being talked about.
         case .overheard:
@@ -924,7 +925,8 @@ public struct Show: Sendable {
             bored(t)
             hit(.me, t, 3)
         case .nap:
-            guard isFree, me.doing.act == .home else { return cue(t + 3, .nap, .idle) }
+            // What he's saying is there to be read, and dozing off would take it away.
+            guard isFree, me.doing.act == .home, t >= speech.until else { return cue(t + 3, .nap, .idle) }
             (phase, asleepAt) = (.asleep, t)
             drop(.idle, .chat, .visit)
             start(.me, .yawn, t)
@@ -965,7 +967,7 @@ public struct Show: Sendable {
             see(.guest, t, .other, 1)
             start(.me, .hi, t + 0.3)
             see(.me, t, .other, 2)
-            say(t + 0.2, Self.fill(pick("bye", Lines.bye), guest.name), 2.2)
+            if !isWaiting { say(t + 0.2, Self.fill(pick("bye", Lines.bye), guest.name), 2.2) }
             cue(t + 1.1, .off, .visit)
         case .off:
             guard let guest else { return }

@@ -3,6 +3,7 @@ import FoundationEssentials
 #else
 import Foundation
 #endif
+import PoopalzRules
 
 /// Something a person did to a part of the page, by the part's id. A page also hears one called `shown`, with its own name for the
 /// id: when it opens, when the app comes back to the front with it on the screen, and when a link names it. `value` is then what
@@ -45,6 +46,9 @@ protocol Page {
     /// It's on the cover screen of a phone that is folded shut: an iPhone Duo, or an Android one that folds. Set as the page opens
     /// and before it hears `folded`. Half folded isn't shut, and neither is a phone that doesn't fold. A page that looks the same either way leaves this out.
     var isFoldedShut: Bool { get set }
+    /// For a tab's page that a person can pull down for what's new: whether that's on its way. It hears `refresh` when they do.
+    /// Nothing when there's nothing new to get.
+    var isRefreshing: Bool? { get }
     /// Hears what somebody did, and may ask the host for something.
     mutating func hear(_ event: Event, now: Date) -> Job?
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job?
@@ -66,10 +70,13 @@ protocol Page {
     mutating func takeNews() -> Value?
     /// The errands it has dealt with, by their ids, read once. The host forgets each when the saves asked for so far have worked.
     mutating func takeErrandsDone() -> [String]
+    /// What to add to the day's totals, read once. Nothing is sent while the person has that off.
+    mutating func takeCounts() -> [ProductEvent]
 }
 
 extension Page {
     var isFoldedShut: Bool { get { false } set {} }
+    var isRefreshing: Bool? { nil }
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? { nil }
     func nextChange(after now: Date) -> Date? { nil }
     mutating func passed(now: Date) {}
@@ -79,6 +86,7 @@ extension Page {
     func nextWork(after now: Date) -> Date? { nil }
     mutating func takeNews() -> Value? { nil }
     mutating func takeErrandsDone() -> [String] { [] }
+    mutating func takeCounts() -> [ProductEvent] { [] }
 }
 
 /// A page nobody has described yet. A button with the id `back` goes back on any page.

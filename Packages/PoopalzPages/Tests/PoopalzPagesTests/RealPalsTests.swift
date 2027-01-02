@@ -83,6 +83,61 @@ struct RealPalsTests {
         #expect(failing.prop("pals-news", "tone") as? String == "danger")
     }
 
+    @Test func pullingDownGetsWhatsNewAndSaysWhenItCouldnt() throws {
+        let pull = ["type": "event", "event": "refresh", "id": "frame"]
+        var it = try full()
+        try it.tell(pull)
+        #expect(it.requests == ["GET /v1/pals", "GET /v1/me", "GET /v1/pals"])
+        try it.fail("offline")
+        #expect(it.words.contains("Mia 🔥 3") && it.prop("pals-news", "tone") as? String == "danger")
+        try it.answer(200, Self.account)
+
+        // The list that comes after it takes that back, but not why a button didn't work.
+        var refused = it
+        try refused.press("request-R-yes")
+        try refused.answer(404, #"{"error":{"code":"request_not_found","message":"They took that back."}}"#)
+        try refused.answer(200, Self.list)
+        #expect(refused.prop("pals-news", "title") as? String == "They took that back.")
+
+        try it.tell(["type": "event", "event": "shown", "id": "pals"])
+        try it.answer(200, Self.list)
+        #expect(it.prop("pals-news", "tone") == nil)
+        try it.answer(200, Self.account)
+
+        try it.tell(pull)
+        try it.answer(200, Self.list.replacingOccurrences(of: "Mia", with: "Mimi"))
+        #expect(it.words.contains("Mimi 🔥 3"))
+
+        var empty = try opened()
+        try empty.fail("offline")
+        try empty.answer(200, Self.account)
+        try empty.tell(pull)
+        try empty.fail("offline")
+        #expect(empty.prop("pals-news", "title") == nil && empty.last["say"] as? String == empty.prop("pals-coming", "text") as? String)
+    }
+
+    @Test func aPullEndsWhenThePhoneCantSayWhoIsHere() throws {
+        var page = PalList(given: .nothing, now: .now)
+        #expect(page.isRefreshing == nil)
+        let first = page.hear(Event(id: "pals", name: "shown"), now: .now)
+        _ = page.answer(try #require(first).id, .failed("locked"), now: .now)
+        #expect(page.isRefreshing == false)
+        let again = page.hear(Event(id: "frame", name: "refresh"), now: .now)
+        #expect(page.isRefreshing == true)
+        // Pulled again meanwhile, it goes on with the first.
+        #expect(page.hear(Event(id: "frame", name: "refresh"), now: .now) == nil)
+        _ = page.answer(try #require(again).id, .failed("locked"), now: .now)
+        #expect(page.isRefreshing == false && page.takeSay() != nil)
+
+        var locked = try full()
+        locked.locked = ["api-token"]
+        for _ in 0..<2 {
+            try locked.tell(["type": "event", "event": "refresh", "id": "frame"])
+            #expect(locked.prop("pals-news", "tone") as? String == "danger")
+        }
+        #expect(locked.requests.count == 2 && locked.words.contains("Mia 🔥 3"))
+    }
+
     @Test func aListFromBeforeAChangeIsNotShownAfterIt() throws {
         var it = try full()
         try it.tell(["type": "event", "event": "shown", "id": "pals"])
