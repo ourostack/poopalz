@@ -31,9 +31,9 @@ import SwiftUI
         return frame
     }
 
-    func show(_ name: String, kind: String, isAlone: Bool, isStill: Bool) {
+    func show(_ name: String, kind: String, isAlone: Bool, isStill: Bool, around: String?) {
         isOn = true
-        hear(.show(PooStage.Owner(name: name, kind: kind, isAlone: isAlone, isStill: isStill, zone: Double(TimeZone.current.secondsFromGMT()))))
+        hear(.show(PooStage.Owner(name: name, kind: kind, isAlone: isAlone, isStill: isStill, zone: Double(TimeZone.current.secondsFromGMT()), around: around)))
     }
 
     func leave() {

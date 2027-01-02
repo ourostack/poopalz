@@ -1,7 +1,7 @@
 import XCTest
 
 @MainActor final class ToiletTests: XCTestCase {
-    private let app = XCUIApplication()
+    private let app = XCUIApplication.fresh()
     /// "light" or "dark". press.sh sets the simulator to it first, because XCUIDevice's own switch did nothing there.
     private let look = ProcessInfo.processInfo.environment["LOOK"] ?? "light"
 

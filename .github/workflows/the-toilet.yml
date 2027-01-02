@@ -135,8 +135,8 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: -no-window -no-snapshot -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none
           # swiftshader_indirect, the runner's usual way of drawing, crashes the emulator as the review's cards slide (#779).
-          # adb waits forever for an emulator that has died. The presses take about 8 minutes.
-          script: bash pages/android/locks.sh run && timeout -k 30 1200 bash pages/android/press.sh
+          # adb waits forever for an emulator that has died. The presses take about 12 minutes, and press.sh ends one that's stuck.
+          script: bash pages/android/locks.sh run && timeout -k 30 1800 bash pages/android/press.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -153,7 +153,7 @@ jobs:
       fail-fast: false
       matrix:
         # Any number of parts presses everything, so this still does when the first job went wrong.
-        part: ${{ fromJSON(needs.changes.outputs.iphone-parts || '[1,2,3,4,5]') }}
+        part: ${{ fromJSON(needs.changes.outputs.iphone-parts || '[1,2,3,4,5,6,7,8]') }}
     runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || needs.changes.outputs.mac-line || 'macos-latest' }}
     timeout-minutes: 30
     # Pushes to main come faster than a Mac does, so they take turns with one. The one whose turn it is finishes, then the newest
@@ -165,6 +165,13 @@ jobs:
       - uses: ./.github/actions/select-xcode
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
+      # The Macs come free minutes or hours apart, so a later one takes what an earlier one built. Only from the very same files,
+      # so it looks before anything here adds to them.
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: pages/iphone/build/made/Build/Products
+          key: iphone-pages-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('Packages/**', 'pages/**', 'Poopalz/**', '.github/actions/select-xcode/**', '.github/workflows/the-toilet.yml') }}
       - name: Start an iPhone, so it sets itself up while the app builds
         run: |
           set -euo pipefail
@@ -187,7 +194,14 @@ jobs:
             https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
           bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
       - name: Build the app and its presses
+        if: steps.built.outputs.cache-hit != 'true'
         run: pages/iphone/press.sh build
+      - uses: actions/cache/save@v4
+        if: steps.built.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: pages/iphone/build/made/Build/Products
+          key: ${{ steps.built.outputs.cache-primary-key }}
       - name: Wait for the iPhone
         timeout-minutes: 24
         run: python3 -I "$RUNNER_TEMP/ci-simulator.py" wait pages 300 --no-first-boot-jobs
