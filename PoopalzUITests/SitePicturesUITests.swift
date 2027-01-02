@@ -123,6 +123,7 @@ final class SitePicturesUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES",
                                "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES",
+                               "-PoopalzCrowd", "2", "-PoopalzWatching", "YES",
                                "-PoopalzLine", "0", "-PoopalzNow", "2026-12-28T12:00:00Z"]
         app.launch()
         return app
@@ -160,8 +161,11 @@ final class SitePicturesUITests: XCTestCase {
         take("log\(suffix)")
 
         // "A poo in the private log: its shape, anything you noticed and what you had the day before"
-        row.tap()
-        let shape = app.buttons["bristol.7"]
+        // An everyday one, since the newest is watery.
+        let everyday = app.buttons.matching(NSPredicate(format: "identifier == 'log.row' AND label CONTAINS 'Bristol 3'")).firstMatch
+        XCTAssertTrue(everyday.exists, "the log has no everyday one")
+        everyday.tap()
+        let shape = app.buttons["bristol.3"]
         XCTAssertTrue(shape.waitForExistence(timeout: patience), "the poo didn't open")
         waitUntilStill(shape)
         XCTAssertTrue(shape.isSelected, "the poo has no shape picked")
@@ -169,13 +173,15 @@ final class SitePicturesUITests: XCTestCase {
         app.buttons["details.done"].tap()
         XCTAssertTrue(shape.waitForNonExistence(timeout: patience), "the poo didn't close")
 
-        // "The app saying Dropped! and that three pals have been told"
+        // "Your loo, with a pal called Felix in there to keep you company"
         openTab("Drop", in: app)
         pressSend(in: app)
         let flush = app.buttons["celebration.done"]
         XCTAssertTrue(flush.waitForExistence(timeout: patience), "nothing was sent")
         waitUntilStill(flush)
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "3 pals")).firstMatch.exists, "it doesn't say three pals were told")
+        // He comes in a moment after you, and it says so for good once it has said how sending went.
+        XCTAssertTrue(app.staticTexts["Felix is in here with you"].waitForExistence(timeout: patience), "Felix didn't come in")
+        XCTAssertTrue(app.staticTexts["Popped in to keep you company 👀"].waitForExistence(timeout: patience), "it doesn't say what Felix is doing")
         take("dropped\(suffix)")
         app.terminate()
     }
