@@ -1,9 +1,10 @@
-// Runs Packages/PoopalzPages in the browser and does what it asks for. It keeps nothing: ouro-ui#7607's host, which does,
-// takes this file's place.
+// Runs Packages/PoopalzPages in the browser and does what it asks for. It keeps next to nothing (kept.ts):
+// ouro-ui#7607's host, which keeps everything, takes this file's place.
 import { ConsoleStdout, File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
 import type { ComposedNode } from "@/lib/ouro/a2ui-core";
 import type { Draw } from "./draw";
 import { jobs } from "./lists";
+import { setting, type SettingJob } from "./kept";
 import { framed, unframed, type Packet } from "./packet";
 import code from "./PagesWeb.wasm?url";
 
@@ -20,6 +21,7 @@ interface Door {
 type Job =
   | { id: string; kind: "random"; input: { count: number } }
   | { id: string; kind: "request"; input: { url: string; method: string; headers: Record<string, string>; body?: number } }
+  | ({ id: string } & SettingJob)
   | { id: string; kind: `App.${string}`; input: unknown };
 
 export interface Page {
@@ -77,10 +79,11 @@ export async function openBrain(link: string): Promise<Brain> {
     if (reply.wakeAt !== undefined && Date.now() >= reply.wakeAt) tell({ type: "wake" });
   };
   tell({ type: "start", link });
+  if (document.visibilityState === "hidden") tell({ type: "life", state: "background" });
   setInterval(look, 1000);
   document.addEventListener("visibilitychange", () => {
     look();
-    if (document.visibilityState === "visible") tell({ type: "life", state: "foreground" });
+    tell({ type: "life", state: document.visibilityState === "visible" ? "foreground" : "background" });
   });
 
   const draw: Draw = (name, message) => {
@@ -113,6 +116,7 @@ export type PageJob = (input: any, packet: Packet) => Promise<Ended>;
 
 async function perform(job: Job, packet: Packet): Promise<Ended> {
   if (job.kind === "random") return { result: { value: 0 }, bytes: [crypto.getRandomValues(new Uint8Array(job.input.count))] };
+  if (job.kind === "setting-read" || job.kind === "setting-write" || job.kind === "setting-delete") return setting(job);
   // The pages can ask for more than this does yet.
   if (job.kind !== "request") return (await jobs[job.kind]?.(job.input, packet)) ?? { result: { error: "unsupported" } };
   const { url, method, headers, body } = job.input;

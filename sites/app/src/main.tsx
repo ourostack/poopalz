@@ -5,6 +5,7 @@ import { PageSection, PageShell } from "@/components/ouro/page-shell/page-shell"
 import { screenCatalog, type ComposedNode } from "@/lib/ouro/a2ui-core";
 import { openBrain, type Brain } from "./brain";
 import { DrawContext } from "./draw";
+import { crashes } from "./kept";
 import { components } from "./lists";
 import parts from "../../../pages/parts/parts.json";
 import "./index.css";
@@ -87,6 +88,7 @@ async function open() {
     return <Pages brain={await openBrain(location.href)} />;
   } catch (error) {
     console.error(error);
+    crashes.report(error);
     return <Trouble title="Poopalz didn't load" words="Check your connection, then try again." button="Try again" press={() => location.reload()} />;
   }
 }

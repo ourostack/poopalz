@@ -84,6 +84,8 @@ export default async function ({ page, picture }) {
   const joined = sent["POST /v1/accounts"], added = sent["POST /v1/pals"];
   if (joined?.name !== "Sam Poole" || joined.handle !== "sampoole" || joined.findable !== true) throw new Error(`made the account with ${JSON.stringify(joined)}`);
   if (added?.inviteCode !== "abc234") throw new Error(`added a pal with ${JSON.stringify(added)}`);
+  const counted = sent["POST /v1/events"];
+  if (counted?.name !== "signup_done") throw new Error(`counted the new account as ${JSON.stringify(counted)}`);
   await press("Let's go");
   await words("You and Noa are a duo!").waitFor({ state: "detached" });
 }

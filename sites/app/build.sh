@@ -7,4 +7,4 @@ swift build -c release --build-system native --package-path $pages --product Pag
 cp $pages/.build/release/PagesWeb.wasm src/
 npm ci --no-audit --no-fund
 ./kit.sh
-npm run build
+VITE_BUILD=$(git rev-parse --short=12 HEAD) npm run build

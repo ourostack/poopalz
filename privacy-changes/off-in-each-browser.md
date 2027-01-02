@@ -1,0 +1,1 @@
+Nobody needs telling: crash reports and totals could already be turned off on a phone, and now that Poopalz opens in a browser, the page says they can be there too. What we collect, use and share is the same kind, for the same reason.
