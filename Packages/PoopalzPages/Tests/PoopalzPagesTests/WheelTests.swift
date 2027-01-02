@@ -586,6 +586,20 @@ import Testing
         #expect(try news(wheel) == [])
     }
 
+    /// A late one may be about whoever was here before.
+    @Test func whenTheServerDoesntKnowYouItSignsOnlyYouOut() throws {
+        let refused = Outcome.value(.fields(["status": .number(401), "body": .number(0)]), bytes: [Data("{}".utf8)])
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee)
+        phone = signedIn("noa")
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee)
+        _ = wheel.answer("visits-1", refused, now: now)
+        let late = wheel.takeGo()
+        _ = wheel.answer("visits-2", refused, now: now)
+        let go = wheel.takeGo()
+        #expect(late == nil && go == Leaving.go(.ended))
+    }
+
     @Test func aLinkBringsAMadeUpPalOnceAndSavesNothing() throws {
         var phone: [String: Value] = [:], wheel = Wheel(given: .nothing, now: now)
         serve(wheel.hear(Event(id: "drop", name: "shown", value: .fields(["visit": "yes"])), now: now), &wheel, &phone)

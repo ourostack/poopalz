@@ -89,8 +89,8 @@ public class LooTest {
             holds("10 on the screen, 1 in the loo");
             picture(look);
             press("Flush 🚽");
-            // It says so for a moment, and closes by itself.
-            see("To all 2 pals");
+            // It says so for a moment, and closes by itself. Nobody is signed in, so that leads to first run.
+            see("Say hi to the pals");
             App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/loo?people=12 com.poopalz.pages");
             seeFaces("Here: you, Maya, having a coffee one, Felix, Priya, phone away, 4 of Felix's pals, Maya's pal, and 3 others");
             picture(look + "-crowd");

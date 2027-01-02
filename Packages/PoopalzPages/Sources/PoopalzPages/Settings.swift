@@ -72,7 +72,8 @@ struct Settings: Page {
         case .stopBackup: isBackedUp = false
         case .forgetWhere: remembersWhere = false
         case .deleteLog: (hasDeletedLog, say) = (true, Self.logIsGone)
-        case .signOut, .deleteAccount: next = .start("hello")
+        case .signOut: next = Leaving.go(.signOut)
+        case .deleteAccount: next = Leaving.go(.deleteAccount)
         }
     }
 

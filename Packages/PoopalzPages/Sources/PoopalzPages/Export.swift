@@ -12,8 +12,9 @@ import PoopalzRules
 ///   the clock was, and `words`, the device's own medium date and short time. Shared code has no time zones on every platform.
 /// - `csv`: makes a file called `name` that says `text`, and offers to share it.
 /// - `pdf`: makes one called `name` from `pages`, each `width` by `height` points and a list of lines to draw (`Report.Line`).
+/// - `forget`: deletes the last file made, when the person whose log it holds leaves (`Leaving`).
 ///
-/// The last two answer once the file is offered. It holds the whole log, so the app deletes it as soon as it can.
+/// `csv` and `pdf` answer once the file is offered. It holds the whole log, so the app deletes it as soon as it can.
 ///
 /// It's a page with a Back until the kits draw `Screen.Sheet`.
 struct Export: Page {
