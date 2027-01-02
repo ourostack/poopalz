@@ -35,6 +35,8 @@ struct WheelScreen: View {
     /// It's a 🚨 that's going, not what the wheel is turned to.
     @OuroKeptState private var isWarning = false
     @OuroKeptState private var celebration: Celebration? = nil
+    /// What was under Send as you tapped it. It stays until the loo has covered it, so nothing you can see moves.
+    @OuroKeptState private var held: Foot? = nil
     /// When you were last back from a loo.
     @State private var back = Date.distantPast
     @OuroKeptState private var detailsFor: DetailsTarget? = nil
@@ -61,6 +63,33 @@ struct WheelScreen: View {
         let room: PlayRoom
 
         static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+    }
+
+    /// The lines under Send.
+    struct Foot {
+        let id = UUID()
+        /// One thing at a time, so a shut Duo has room for it.
+        enum Line { case idea, pushAsk, newest(FeedItem?), howWasIt(GutLogEntry), nothing }
+        var line: Line
+        /// Drops waiting to tell your pals.
+        var waiting: Int
+        var offline: Bool
+    }
+
+    private var foot: Foot {
+        let line: Foot.Line = if isShowingIdea {
+            .idea
+        } else if isAsking {
+            .pushAsk
+        } else if case .closed = posture, model.unasked == nil || model.feed.first?.mine != true {
+            .newest(model.feed.first)
+        // Not about the one you're still sat on. It's there already when that loo slides off.
+        } else if !sending, celebration == nil, let last = model.unasked {
+            .howWasIt(last)
+        } else {
+            .nothing
+        }
+        return Foot(line: line, waiting: model.waitingToTell, offline: model.offline)
     }
 
     var body: some View {
@@ -166,16 +195,19 @@ struct WheelScreen: View {
             if isLarge { row }
             SendCard { choosing = model.visit }
             if !isLarge { row }
-            // One thing at a time after that, so a shut Duo has room for it: an idea that's in, the question, the newest drop, or how yours was.
-            if isShowingIdea {
+            let foot = held ?? foot
+            switch foot.line {
+            case .idea:
                 IdeaCaption(place: .wheel, isFramed: page.height >= Self.roomForAFrame)
-            } else if isAsking {
+            case .pushAsk:
                 PushAskCard(isSmall: true)
-            } else if case .closed = posture, model.unasked == nil || model.feed.first?.mine != true {
-                CoverStrip()
-            // Not about the one you're still sat on. It's there already when that loo slides off.
-            } else if !sending, celebration == nil, let last = model.unasked {
+            case let .newest(item):
+                CoverStrip(item: item)
+                    .transition(.identity)
+            case let .howWasIt(last):
                 Button {
+                    // It's still there for a moment as another goes.
+                    guard held == nil else { return }
                     asked = DetailsTarget(id: last.id, visit: model.visit, asking: true)
                     detailsFor = asked
                 } label: {
@@ -188,14 +220,16 @@ struct WheelScreen: View {
                 .buttonStyle(.ouro(.plain, size: .sm))
                 .accessibilityIdentifier("wheel.howWasIt")
                 .transition(.identity)
+            case .nothing:
+                EmptyView()
             }
-            if model.waitingToTell > 0 {
-                Label(model.waitingToTell == 1 ? "1 drop waiting to tell your pals" : "\(model.waitingToTell) drops waiting to tell your pals",
+            if foot.waiting > 0 {
+                Label(foot.waiting == 1 ? "1 drop waiting to tell your pals" : "\(foot.waiting) drops waiting to tell your pals",
                       systemImage: "tray.and.arrow.up")
                     .font(.poopalz(.footnote, weight: .semibold))
                     .foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("wheel.outbox")
-            } else if model.offline {
+            } else if foot.offline {
                 Label("Offline: drops still go in your private log.", systemImage: "wifi.slash")
                     .font(.poopalz(.footnote, weight: .regular))
                     .foregroundStyle(Palette.muted)
@@ -328,7 +362,10 @@ struct WheelScreen: View {
         .onChange(of: celebration == nil && model.visiting == nil) { back = .now }
         .onChange(of: model.clearsWheel, initial: true) { _, clears in
             guard clears else { return }
-            if let celebration { finish(celebration) }
+            if let celebration {
+                letGo($held, of: held?.id)
+                finish(celebration)
+            }
             model.leaveVisit()
             (detailsFor, choosing, pickingToo) = (nil, nil, nil)
             model.clearsWheel = false
@@ -445,15 +482,28 @@ struct WheelScreen: View {
     /// Down it goes, and then you're out.
     private func flush(_ celebration: Celebration) {
         // Already, on another phone of yours.
-        guard !celebration.room.isOver else { return finish(celebration) }
+        guard !celebration.room.isOver else {
+            letGo($held, of: held?.id)
+            return finish(celebration)
+        }
         celebration.room.flush()
         // Held here, as a fold meanwhile builds this view again, and the button is off by then.
-        let shown = $celebration
+        let (shown, held, hold) = ($celebration, $held, held?.id)
         Task {
             try? await Task.sleep(for: .seconds(PlayRoom.flushTime))
+            // While the loo's still over it.
+            letGo(held, of: hold)
             if shown.wrappedValue == celebration { withAnimation(.smooth) { shown.wrappedValue = nil } }
             await model.askForPushAfterDrop()
         }
+    }
+
+    /// The lines under Send are today's again, unless another send has held them since.
+    private func letGo(_ held: Binding<Foot?>, of hold: UUID?) {
+        guard let foot = held.wrappedValue, foot.id == hold else { return }
+        // You've left that idea. Its words only stayed until the loo was over them.
+        if case .idea = foot.line { model.leftIdea(at: .wheel) }
+        held.wrappedValue = nil
     }
 
     private func finish(_ celebration: Celebration) {
@@ -499,7 +549,10 @@ struct WheelScreen: View {
     private func send(_ type: PooType) {
         guard !sending, celebration == nil, model.visiting == nil, Date.now.timeIntervalSince(back) > 0.8 else { return }
         // Held here, as a fold before the answer comes builds this view again.
-        let (sending, celebration) = ($sending, $celebration)
+        let (sending, celebration, held) = ($sending, $celebration, $held)
+        let foot = foot
+        let hold = foot.id
+        held.wrappedValue = foot
         let (audience, says) = (pick.audience(of: model.pals), pick.says(for: type))
         (sending.wrappedValue, isWarning, pick.isWriting, pick.isSending) = (true, type == .warning, false, true)
         // The high five. It's on its way to them already.
@@ -520,8 +573,15 @@ struct WheelScreen: View {
             }
             // A push tapped meanwhile may have put you in a pal's. This is the one you're in now.
             model.leaveVisit()
-            withAnimation(.smooth) { celebration.wrappedValue = model.celebration(of: type, result, to: audience, dropID: result.dropID) }
-            // Not before, or "How was the … one?" is there for a moment and everything under it jumps.
+            withAnimation(.smooth, completionCriteria: .removed) {
+                celebration.wrappedValue = model.celebration(of: type, result, to: audience, dropID: result.dropID)
+            } completion: {
+                // SwiftUI can say it's done as the loo sets off, and it takes up to a second to get here.
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    letGo(held, of: hold)
+                }
+            }
             sending.wrappedValue = false
             // Once the loo is over it, so you never see the one you sent change.
             try? await Task.sleep(for: .seconds(1))

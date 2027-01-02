@@ -319,6 +319,118 @@ final class FeelUITests: XCTestCase {
             feel.expect(feel.nothingOpensUnasked())
         }
     }
+    /// A shut iPhone Duo with your pals' newest under the wheel, and Send in its place. The first loo after a launch holds the
+    /// app for a moment, which can hide a jump, so a tap on that pal's push opens theirs first.
+    private func readyToSend(_ extra: [String] = []) -> (app: XCUIApplication, send: XCUIElement) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES",
+                               "-PoopalzTab", "wheel", "-PoopalzPosture", "closed", "-PoopalzTapNewest", "YES"] + extra
+        app.launchEnvironment = OuroFeel.injectedRecorderEnvironment ?? [:]
+        app.launch()
+        let bye = app.buttons["visit.done"]
+        XCTAssertTrue(bye.waitForExistence(timeout: patience), "The pal's loo didn't open")
+        waitUntilStill(bye)
+        bye.tap()
+        XCTAssertTrue(bye.waitForNonExistence(timeout: patience), "Stuck in the pal's loo")
+        // "Bye!" leaves you in The Toilet.
+        let wheel = app.buttons["Drop"].firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: patience), "No way back to the wheel")
+        waitUntilStill(wheel)
+        wheel.tap()
+        let send = sendInItsPlace(in: app), newest = app.buttons["cover.newest"].firstMatch
+        XCTAssertTrue(newest.waitForExistence(timeout: patience), "Your pals' newest didn't show")
+        XCTAssertFalse(newest.label.hasPrefix("You "), "That's yours, not a pal's: \(newest.label)")
+        return (app, send)
+    }
+    /// Nothing on the page jumps and comes back as you send, on a shut iPhone Duo. A line that was there for a moment once
+    /// pushed your pals' newest down (#285). Your poo moves about here as he does for you: with him held in a pose, the check
+    /// missed that jump.
+    func testNothingJumpsAsYouSend() {
+        let send = { [self] in
+            let (app, send) = readyToSend()
+            let result = OuroFeel(app).nothingJumpsAndComesBack { send.tap() }
+            let loo = app.buttons["celebration.done"].firstMatch
+            // A film that ends before the loo comes up shows a wheel where nothing has happened yet.
+            let sawIt = loo.exists
+            XCTAssertTrue(loo.waitForExistence(timeout: patience), "Nothing was sent")
+            return (result: result, sawIt: sawIt)
+        }
+        var film = send(), tries = 1
+        // A busy Mac can still hold the app long enough to hide what the check looks for.
+        while tries < 3, film.result.detections.isEmpty, !film.result.passed || !film.sawIt { (film, tries) = (send(), tries + 1) }
+        OuroFeel(XCUIApplication()).expect(film.result)
+        XCTAssertTrue(film.sawIt || !film.result.passed, "The film ended before the loo came up, so nothing is known")
+    }
+    private enum Stay { case stayed, moved(String), unseen(String) }
+    /// Films every frame from the tap on Send, and says whether `line` kept its place until the loo had covered it. The
+    /// check above only follows what's still there at the end, so it can't see a line that leaves.
+    private func stay(_ line: String, in app: XCUIApplication, sending send: XCUIElement) -> Stay {
+        var request = FeelRecording.Request(keys: [line])
+        request.covered = true
+        let folder = OuroFeel.recordDirectory
+        func file(_ name: String) -> Bool {
+            let end = Date(timeIntervalSinceNow: 30), path = folder.appendingPathComponent(name).path
+            while !FileManager.default.fileExists(atPath: path) {
+                guard Date() < end else { return false }
+                usleep(20_000)
+            }
+            return true
+        }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(request).write(to: folder.appendingPathComponent(FeelRecording.requestFile), options: .atomic)
+        FeelClock.darwinNotification(FeelRecording.startNotification)()
+        guard file(FeelRecording.recordingFile(request.id)) else { return .unseen("the film never started") }
+        send.tap()
+        let sent = app.buttons["celebration.done"].firstMatch.waitForExistence(timeout: patience)
+        // It's there as the loo sets off. The film ends soon after it's told to stop, and has to see the line covered.
+        sleep(2)
+        FeelClock.darwinNotification(FeelRecording.stopNotification)()
+        XCTAssertTrue(sent, "Nothing was sent")
+        guard file(FeelRecording.filmFile(request.id)),
+              let data = try? Data(contentsOf: folder.appendingPathComponent(FeelRecording.filmFile(request.id))),
+              let film = try? JSONDecoder().decode(FeelFilm.self, from: data), let first = film.frames.first else { return .unseen("no film came") }
+        guard let start = first.seen.first(where: { $0.key == line })?.frame else { return .unseen("it wasn't in the first frame") }
+        for frame in film.frames {
+            let at = String(format: "%.2f s after the film began", frame.t)
+            guard let now = frame.seen.first(where: { $0.key == line }) else { return .moved("\(line) left \(at)") }
+            if now.hidden == true { return .stayed }
+            guard abs(now.frame.minY - start.minY) <= 1, abs(now.frame.height - start.height) <= 1 else {
+                return .moved("\(line) went from \(start) to \(now.frame) \(at)")
+            }
+        }
+        return .unseen("the film ended before the loo had covered it")
+    }
+    /// What's under Send stays where it is as you send, until the loo has covered it: your pals' newest, with a signal or without,
+    /// or "How was the … one?" about your last.
+    func testWhatsUnderSendStaysAsYouSend() {
+        let sends: [(name: String, line: String, extra: [String])] = [
+            ("the first", "cover.newest", []), ("another", "wheel.howWasIt", []), ("one with no signal", "cover.newest", ["-PoopalzFailDrops", "1"]),
+        ]
+        for (name, line, extra) in sends {
+            var result = Stay.unseen("not tried"), tries = 0
+            // Not seeing it isn't it moving, and a busy Mac can miss it.
+            while case .unseen = result, tries < 3 {
+                let (app, first) = readyToSend(extra)
+                var send = first
+                if line == "wheel.howWasIt" {
+                    send.tap()
+                    let flush = app.buttons["celebration.done"].firstMatch
+                    XCTAssertTrue(flush.waitForExistence(timeout: patience), "Nothing was sent")
+                    waitUntilStill(flush)
+                    flush.tap()
+                    XCTAssertTrue(flush.waitForNonExistence(timeout: patience), "Stuck in your loo")
+                    XCTAssertTrue(app.buttons[line].firstMatch.waitForExistence(timeout: patience), "It didn't ask how that was")
+                    send = sendInItsPlace(in: app)
+                }
+                (result, tries) = (stay(line, in: app, sending: send), tries + 1)
+            }
+            switch result {
+            case .stayed: break
+            case let .moved(how): XCTFail("As you sent \(name): \(how)")
+            case let .unseen(why): XCTFail("Couldn't look as you sent \(name), so nothing is known: \(why)")
+            }
+        }
+    }
     /// Before the server has answered, on a first launch and on one that remembers the last.
     func testItSaysOnlyWhatItKnows() {
         continueAfterFailure = true

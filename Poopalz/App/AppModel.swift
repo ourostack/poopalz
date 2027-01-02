@@ -353,6 +353,9 @@ final class AppModel {
                 }
             }
             if config.offline { Task { await fake.setOffline(true) } }
+            // No signal, found out as you send.
+            let failing = UserDefaults.standard.integer(forKey: "PoopalzFailDrops")
+            if failing > 0 { Task { await fake.setFailNextDrops(failing) } }
             model.watchNetwork()
             if config.seedLog { model.seedDemoLog() }
             Task {
@@ -380,6 +383,12 @@ final class AppModel {
                     if config.skipOnboarding {
                         model.poopingOffer = nil
                         model.finishOnboarding()
+                    }
+                    if UserDefaults.standard.bool(forKey: "PoopalzTapNewest") {
+                        await model.refreshFeed()
+                        // They've been and gone, so there's a loo to come in to late.
+                        await fake.setFlushed(Set(model.feed.filter { !$0.mine }.map(\.id)))
+                        model.tapNewestDrop()
                     }
                     if pretendPings == .broken { await model.noteRegistered(false) }
                 }
@@ -721,7 +730,19 @@ final class AppModel {
     }
 
     /// Whether there's something to say under the thing at `place`: that it was your idea, or once that it's new.
-    func hasIdea(at place: IdeaPlace) -> Bool { ideas?.landing?.spot == place.rawValue || ideas?.page?.new?.spot == place.rawValue }
+    func hasIdea(at place: IdeaPlace) -> Bool {
+        if ideas?.landing?.spot == place.rawValue { return true }
+        guard let new = ideas?.page?.new, new.id != leftNew else { return false }
+        return new.spot == place.rawValue
+    }
+
+    /// The new thing you've left. `Ideas` only forgets it a second after its line goes, and you can be back before that.
+    private var leftNew: String?
+    func leftIdea(at place: IdeaPlace) {
+        // While your own is up, the new one isn't.
+        if ideas?.landing?.spot != place.rawValue, let new = ideas?.page?.new, new.spot == place.rawValue { leftNew = new.id }
+        ideas?.left(place.rawValue)
+    }
 
     /// How many places say "Your idea". Folding puts the new page up before the old one goes, and that isn't leaving.
     @ObservationIgnored private var captions = 0
