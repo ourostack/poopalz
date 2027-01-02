@@ -72,6 +72,21 @@ import XCTest
         picture("\(look)-idea")
     }
 
+    /// It says so in the loo, and then on the page for as long as one waits.
+    func testWithNoSignal() throws {
+        try XCTSkipIf(look == "still-light")
+        continueAfterFailure = false
+        app.open(URL(string: "poopalz-pages://open/drop?kind=stanky&signal=none")!)
+        see(app.staticTexts["Offline: drops still go in your private log."])
+        press("Send, with #stanky")
+        see(app.staticTexts["Will tell your pals when you're back online with Poopalz open."])
+        picture("\(look)-no-signal-loo")
+        press("Flush 🚽")
+        see(app.staticTexts["1 drop waiting to tell your pals"])
+        down()
+        picture("\(look)-no-signal")
+    }
+
     /// Down the page's edge, because a finger on the wheel turns it.
     private func down() {
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.7))

@@ -91,6 +91,16 @@ export default async function ({ page, see, picture }) {
   await press("Yes, ping me");
   await page.waitForFunction(() => window.asked === true);
   await page.getByText("How was the one").waitFor();
+  // With no signal it says so in the loo, and then on the page for as long as it waits.
+  await page.goto("/drop?kind=stanky&signal=none");
+  await see("Offline: drops still go in your private log.");
+  await press("Send, with #stanky");
+  await see("Will tell your pals when you're back online with Poopalz open.");
+  await picture("no-signal-loo");
+  await press("Flush 🚽");
+  await see("1 drop waiting to tell your pals");
+  await down();
+  await picture("no-signal");
   await page.goto("/drop?kind=stanky&idea=yours");
   await page.getByRole("button", { name: "Send, with #stanky" }).waitFor();
   await see("Your idea: a poo with a little hat");

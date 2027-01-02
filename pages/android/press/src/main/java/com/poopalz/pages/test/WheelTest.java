@@ -121,6 +121,25 @@ public class WheelTest {
         }
     }
 
+    /** It says so in the loo, and then on the page for as long as one waits. */
+    @Test
+    public void withNoSignal() throws Exception {
+        for (String look : new String[] {"light", "dark"}) {
+            phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop?kind=stanky&signal=none com.poopalz.pages");
+            sees("Send, with #stanky");
+            Still.wait(phone, By.desc("Send, with #stanky"));
+            phone.findObject(By.desc("Send, with #stanky")).click();
+            // It's only said for a few seconds, so there's no time to look for it down the page.
+            assertTrue("never said it waits", phone.wait(Until.hasObject(By.text("Will tell your pals when you're back online with Poopalz open.")), 10_000));
+            picture(look + "-no-signal-loo");
+            press("Flush 🚽");
+            see("1 drop waiting to tell your pals");
+            picture(look + "-no-signal");
+            App.clear(phone);
+        }
+    }
+
     @Test
     public void standingStill() throws Exception {
         phone.executeShellCommand("settings put global animator_duration_scale 0");
