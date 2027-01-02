@@ -1,4 +1,5 @@
 import AppIntents
+import enum OuroHX.OuroReports
 import PoopalzCore
 import UIKit
 
@@ -49,8 +50,10 @@ struct LogPrivatelyIntent: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         guard model.isOnboarded else { throw DropIntentError.signedOut }
+        let finish = OuroReports.startActionReport("drop-log")
         model.logPrivately(kind.type)
         await model.logSaved()
+        finish(model.logUnsaved ? .failed : .worked)
         return .result(dialog: "\(model.logUnsaved ? AppModel.unsavedWords : "Logged. Just between us.")")
     }
 }

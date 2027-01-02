@@ -2,6 +2,8 @@ import AccountKit
 import AppProofKit
 import Foundation
 import Observation
+import struct OuroHX.OuroActionReport
+import enum OuroHX.OuroReports
 import OuroIdeas
 import PoopalzCore
 import SwiftUI
@@ -1104,6 +1106,8 @@ final class AppModel {
         case loggedOnly(String)
     }
 
+    /// Nobody was to hear of it. Our server refusing one says why after these.
+    static let privateWords = "Logged privately."
     static let unsavedWords = "Your phone couldn't save your log. Free up some space before you close Poopalz."
     static let queuedWords = "Will tell your pals when you're back online. Just don't swipe Poopalz away."
     /// From Siri, when Poopalz isn't open. iOS takes its time over what an app that isn't open asks it to send.
@@ -1219,15 +1223,26 @@ final class AppModel {
     /// Returns once it's saved, with the log entry, so details can be added, and the drop's id once it's sent. `live` is the drop whose live
     /// screen it was sent from. If you've had one brewing 🚨, that one becomes this. `brewed` says which, from its screen.
     func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil, says: Says = Says(), brewed: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
-        await stayingAwake {
+        let finish = OuroReports.startActionReport("drop-log")
+        return await stayingAwake {
             let mine: SavedLog = saver
             let result = await log(type, andTell: audience, live: live, too: too, says: says, brewed: brewed)
-            await mine.saved()
+            let isSaved = await mine.saved()
             // It may have gone, or been refused, while the log was being saved.
-            guard let outcome = stopped[result.entry], result.outcome == .queued else { return result }
+            let outcome = result.outcome == .queued ? stopped[result.entry] ?? .queued : result.outcome
+            finish(Self.howItEnded(outcome, isSaved: isSaved, isDeleted: unsendable.contains(result.entry)))
+            guard outcome != result.outcome else { return result }
             guard case .sent = outcome else { return (result.entry, outcome, nil) }
             return (result.entry, outcome, log.entries.first { $0.id == result.entry }?.dropID)
         }
+    }
+
+    /// Whether logging it did what it says: it's in your log, and your pals heard or will. Offline, they hear later, so that
+    /// worked. It didn't if the phone couldn't save it, or our server wouldn't pass it on. Deleted on its way, it was stopped.
+    static func howItEnded(_ outcome: DropOutcome, isSaved: Bool, isDeleted: Bool) -> OuroActionReport.Outcome {
+        if isDeleted { return .cancelled }
+        if case .loggedOnly(let words) = outcome, words != privateWords { return .failed }
+        return isSaved ? .worked : .failed
     }
 
     private func log(_ type: PooType, andTell audience: Audience, live: String?, too: String?, says: Says, brewed: String?) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
@@ -1244,7 +1259,7 @@ final class AppModel {
         let (owner, session) = (owner, session)
         // The 🚨 never went, or not that we've heard. While it's on its way for the first time only a 🚨 counts: what it became goes by its drop.
         let warning = isLanding ? savedOutbox(of: owner).items.first { $0.logEntry == entry.id && ($0.type == .warning || !sending.contains($0.id)) } : nil
-        if warning == nil, audience == .pals([]), queued.brewed == nil { return (entry.id, .loggedOnly("Logged privately."), nil) }
+        if warning == nil, audience == .pals([]), queued.brewed == nil { return (entry.id, .loggedOnly(Self.privateWords), nil) }
         // Siri and "Me too!" pick none.
         if says.words == nil {
             let line = says.line ?? Says.any(for: type, after: lastLines[type.rawValue])
