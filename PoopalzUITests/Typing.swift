@@ -41,6 +41,33 @@ extension XCTestCase {
         return send
     }
 
+    /// Opens a tab and waits until it's selected. A test of one tab's screen launches on it instead (`-PoopalzTab`).
+    func openTab(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        guard let tab = onlyTab(name, in: app, where: { $0.isHittable }) else {
+            return XCTFail("no one \(name) tab that can be tapped (\(tabs(name, in: app).count) in the tree)", file: file, line: line)
+        }
+        tab.tap()
+        if onlyTab(name, in: app, where: { $0.isSelected }) == nil {
+            XCTFail("the \(name) tab didn't open (\(tabs(name, in: app).count) in the tree)", file: file, line: line)
+        }
+    }
+
+    /// The tab, once it's listed once and `met`. iOS's tab bar can list each tab twice for a moment (#824), and a tap or a
+    /// question for "the" tab fails then. Nil if it's still there twice at the end, because VoiceOver would read it twice too.
+    func onlyTab(_ name: String, in app: XCUIApplication, where met: (XCUIElement) -> Bool) -> XCUIElement? {
+        let end = Date(timeIntervalSinceNow: patience)
+        repeat {
+            let found = tabs(name, in: app).allElementsBoundByIndex
+            if found.count == 1, found[0].exists, met(found[0]) { return found[0] }
+            usleep(250_000)
+        } while Date() < end
+        return nil
+    }
+
+    private func tabs(_ name: String, in app: XCUIApplication) -> XCUIElementQuery {
+        app.tabBars.buttons.matching(NSPredicate(format: "label == %@", name))
+    }
+
     /// From Me, scrolling to the row if it's further down.
     @MainActor func openTheIdeaBoard(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let row = app.buttons["me.ideas"].firstMatch
