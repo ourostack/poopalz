@@ -28,6 +28,7 @@ jobs:
     outputs:
       mac-line: ${{ steps.line.outputs.mac }}
       pages: ${{ steps.look.outputs.pages }}
+      iphone-parts: ${{ steps.parts.outputs.parts }}
     steps:
       # A pull request is checked out as its merge with main, so its first parent is main.
       - uses: actions/checkout@v4
@@ -50,6 +51,9 @@ jobs:
         run: |
           # Only a clear no skips them. If this can't tell, they run.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- $READS; then echo "pages=no" | tee -a "$GITHUB_OUTPUT"; fi
+      - id: parts
+        name: How many Macs do the iPhone's presses need?
+        run: echo "parts=$(node pages/iphone/part.mjs count)" >> "$GITHUB_OUTPUT"
 
   rules:
     name: Shared pages (rules)
@@ -60,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pages/swift.sh
-      - run: node --test pages/lists.test.mjs
+      - run: node --test pages/lists.test.mjs pages/iphone/part.test.mjs
       - run: swift test --build-system native --package-path Packages/PoopalzPages
       - run: swift test --build-system native --package-path Packages/PoopalzLog
 
@@ -140,43 +144,95 @@ jobs:
           path: pages/android/pictures
           retention-days: 14
 
-  iphone:
-    name: Shared pages (iPhone)
+  # The presses are dealt out over several Macs (pages/iphone/part.mjs), and the job after this puts them together.
+  iphone-part:
+    name: Press on iPhone (${{ matrix.part }})
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Any number of parts presses everything, so this still does when the first job went wrong.
+        part: ${{ fromJSON(needs.changes.outputs.iphone-parts || '[1,2,3,4,5]') }}
     runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || needs.changes.outputs.mac-line || 'macos-latest' }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     # Pushes to main come faster than a Mac does, so they take turns with one. The one whose turn it is finishes, then the newest
     # goes. GitHub cancels this job for those in between: the newest has their changes too.
     concurrency:
-      group: the-toilet-iphone-${{ github.event.pull_request.number || github.ref }}
+      group: the-toilet-iphone-${{ github.event.pull_request.number || github.ref }}-${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
+      - name: Start an iPhone, so it sets itself up while the app builds
+        run: |
+          set -euo pipefail
+          # Nothing here searches the Mac, and its indexing takes the processor from the phone.
+          sudo -n mdutil -a -i off > /dev/null || true
+          # Ouro UI's script makes a new iPhone without the jobs of its first day, such as indexing and widgets: they overload
+          # the runner's 3 cores (ouro-ui-apple#560). It writes the phone's UDID to $GITHUB_ENV.
+          OURO_SIM_DEVICE="$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .name')"
+          export OURO_SIM_DEVICE
+          echo "OURO_SIM_DEVICE=$OURO_SIM_DEVICE" >> "$GITHUB_ENV"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/ci-simulator.py" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/main/scripts/ci-simulator.py
+          python3 -I "$RUNNER_TEMP/ci-simulator.py" start pages --no-first-boot-jobs
       - name: Lock and open the log, and let today's app open it
+        if: matrix.part == 1
         run: swift test --package-path Packages/PoopalzLog
       - name: Install XcodeGen
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
             https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
           bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
-      - name: Press a reaction
-        run: pages/iphone/press.sh
+      - name: Build the app and its presses
+        run: pages/iphone/press.sh build
+      - name: Wait for the iPhone
+        timeout-minutes: 24
+        run: python3 -I "$RUNNER_TEMP/ci-simulator.py" wait pages 300 --no-first-boot-jobs
+      - name: Press this part's pages
+        env:
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: pages/iphone/press.sh press
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-part-${{ matrix.part }}
+          path: pages/iphone/pictures
+          retention-days: 1
+      # What was on the screen when a press failed, in words and as a film.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: iphone-failed-${{ matrix.part }}
+          path: |
+            pages/iphone/build/*Tests-*/*.txt
+            pages/iphone/build/*Tests-*/*.mp4
+          if-no-files-found: ignore
+          retention-days: 14
+
+  iphone:
+    name: Shared pages (iPhone)
+    needs: [changes, iphone-part]
+    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' && needs.iphone-part.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: iphone-part-*
+          path: pages/iphone/pictures
+          merge-multiple: true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: iphone
           path: pages/iphone/pictures
           retention-days: 14
-      # What was on the screen when a press failed, in words and as a film.
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: iphone-failed
-          path: |
-            pages/iphone/build/*Tests-*/*.txt
-            pages/iphone/build/*Tests-*/*.mp4
-          if-no-files-found: ignore
-          retention-days: 14
+      - name: Did every part pass?
+        run: test "${{ needs.iphone-part.result }}" = success
+      - run: pages/look.sh seen iphone
