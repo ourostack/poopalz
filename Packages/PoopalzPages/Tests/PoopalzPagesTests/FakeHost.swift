@@ -19,6 +19,8 @@ struct FakeHost {
     var job: Asked?
     /// Every request so far, also one whose answer no page waits for.
     private(set) var requests: [String] = []
+    /// What was counted. Our server never gets it.
+    private(set) var counted: [String] = []
     /// The phone's settings, and its `pings`. `says` is what somebody answers to its own question; without it, the question stays up.
     var phone: [String: Value] = [:]
     /// What the phone keeps besides, by name.
@@ -90,20 +92,25 @@ struct FakeHost {
         for asked in jobs {
             let input = try #require(asked["input"] as? [String: Any]), id = try #require(asked["id"] as? String), kind = try #require(asked["kind"] as? String)
             if let url = input["url"] as? String { requests.append("\(input["method"] as? String ?? "GET") \(url.replacingOccurrences(of: "https://api.poopalz.com", with: ""))") }
+            if (input["url"] as? String)?.hasSuffix("/v1/events") == true, let body = input["body"] as? Int {
+                counted.append(try #require(JSONDecoder().decode([String: String].self, from: reply.bytes[body])["name"]))
+            }
             // Answering this one may bring others, but the first that waits for the test stays the one.
             let first = job
             defer { job = first ?? job }
-            if phoneAnswers, let said = try keeps(kind, input, reply.bytes) {
+            let said = try phoneAnswers ? keeps(kind, input, reply.bytes) ?? phoneSays(kind, input).map { ($0, []) } : nil
+            if let said {
+                let focus = focus, say = last["say"]
                 try tell(["type": "answer", "id": id, "result": said.result], bytes: said.bytes)
-            } else if phoneAnswers, let said = phoneSays(kind, input) {
-                try tell(["type": "answer", "id": id, "result": said])
+                last["focus"] = last["focus"] ?? focus
+                last["say"] = last["say"] ?? say
             } else if job == nil {
                 job = Asked(id: id, kind: kind, url: input["url"] as? String, body: (input["body"] as? Int).map { reply.bytes[$0] })
             }
         }
     }
 
-    /// What's kept and pings are answered at once, as a phone does, unless `phoneAnswers` is off. The rest is for the test to answer.
+    /// What's kept, pings and counts are answered at once, as a phone does, unless `phoneAnswers` is off. The rest is for the test to answer.
     private mutating func keeps(_ kind: String, _ input: [String: Any], _ bytes: [Data]) throws -> (result: [String: Any], bytes: [Data])? {
         func done(_ value: Any = NSNull(), _ bytes: [Data] = []) -> ([String: Any], [Data]) { (["ok": true, "value": value], bytes) }
         func failed(_ why: String) -> ([String: Any], [Data]) { (["ok": false, "error": why], []) }
@@ -146,6 +153,7 @@ struct FakeHost {
             guard let says = phone["says"] else { return nil }
             phone["pings"] = says
             return ["ok": true, "value": ["pings": says.text ?? ""]]
+        case "request" where input["url"] as? String == "https://api.poopalz.com/v1/events": return ["ok": false, "error": "offline"]
         default: return nil
         }
     }
