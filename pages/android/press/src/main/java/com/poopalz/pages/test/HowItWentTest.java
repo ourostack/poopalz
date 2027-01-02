@@ -19,7 +19,7 @@ public class HowItWentTest {
     /** The page is taller than the screen, so what isn't there yet may be further down or up. */
     private void see(BySelector part) {
         for (int tries = 0; tries < 16; tries++) {
-            if (phone.wait(Until.hasObject(part), tries == 0 ? 10_000 : 1_000)) return;
+            if (tries == 0 ? Seen.here(phone, part) : phone.wait(Until.hasObject(part), 1_000)) return;
             int middle = phone.getDisplayWidth() / 2, high = phone.getDisplayHeight() * 2 / 5, low = phone.getDisplayHeight() * 3 / 5;
             phone.swipe(middle, tries < 8 ? low : high, middle, tries < 8 ? high : low, 20);
         }

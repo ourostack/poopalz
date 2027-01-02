@@ -21,7 +21,7 @@ public class PalListTest {
     private void find(BySelector what) {
         int across = phone.getDisplayWidth() / 2, high = phone.getDisplayHeight() * 3 / 10, low = phone.getDisplayHeight() * 7 / 10;
         for (int tries = 0; tries < 24; tries++) {
-            if (phone.wait(Until.hasObject(what), tries == 0 ? 5_000 : 1_000)) return;
+            if (tries == 0 ? Seen.here(phone, what) : phone.wait(Until.hasObject(what), 1_000)) return;
             boolean down = tries < 10;
             phone.swipe(across, down ? low : high, across, down ? high : low, 40);
         }
