@@ -13,7 +13,8 @@ for (const file of (await readdir("press")).sort()) {
     const wrong = [];
     page.on("console", (line) => line.type() === "error" && wrong.push(line.text()));
     page.on("pageerror", (error) => wrong.push(error.message));
-    const picture = (state) => page.screenshot({ path: `pictures/${[name, look, state].filter(Boolean).join("-")}.png` });
+    // Without this, a button that has just become ready is still fading in.
+    const picture = (state) => page.screenshot({ animations: "disabled", path: `pictures/${[name, look, state].filter(Boolean).join("-")}.png` });
     try {
       // `wrong` holds what the console said was wrong. A page that means it to takes it out.
       await press({ page, wrong, picture, see: (words) => page.getByText(words, { exact: true }).waitFor({ timeout: 20_000 }) });
