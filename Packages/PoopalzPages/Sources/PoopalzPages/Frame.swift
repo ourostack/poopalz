@@ -92,6 +92,12 @@ struct Frame: Page {
         return ours(pages[tab]?.hear(event, now: now), for: tab)
     }
 
+    /// Has a tab's page hear something that isn't about what's on the screen, if it has been opened.
+    mutating func tell(_ tab: Tab, _ event: Event, now: Date) -> Job? {
+        latest = now
+        return ours(pages[tab]?.hear(event, now: now), for: tab)
+    }
+
     /// Goes to a tab. Its page stays as you left it, unless there's something new it needs to know.
     mutating func choose(_ next: Tab, given: Value = .nothing, now: Date) {
         (tab, isUntold) = (next, true)
@@ -167,6 +173,12 @@ struct Frame: Page {
         defer { say = nil }
         return pages[tab]?.takeSay() ?? say
     }
+
+    func nextWork(after now: Date) -> Date? { pages.values.compactMap { $0.nextWork(after: now) }.min() }
+
+    mutating func takeNews(of tab: Tab) -> Value? { pages[tab]?.takeNews() }
+
+    mutating func takeErrandsDone() -> [String] { Tab.allCases.flatMap { pages[$0]?.takeErrandsDone() ?? [] } }
 
     func nextChange(after now: Date) -> Date? { pages[tab]?.nextChange(after: now) }
     mutating func passed(now: Date) {

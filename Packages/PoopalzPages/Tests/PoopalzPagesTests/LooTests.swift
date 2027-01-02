@@ -92,6 +92,8 @@ import Testing
     }
 
     @Test func nobodyIsThereUntilTheyAre() {
+        let all = Loo(given: .fields(["kind": "baby", "pals": .number(-1)]), now: now)
+        #expect(said(all, after: 0) == ["Dropped! 👶", "Sent to your pals."])
         let told = Loo(given: .fields(["kind": "baby", "pals": .number(1)]), now: now)
         #expect(said(told, after: 0) == ["Dropped! 👶", "Sent to 1 pal."])
         #expect(said(told, after: 5) == ["Just you and your poo", "If a pal pops in, you'll see their name up there."])
