@@ -176,10 +176,7 @@ struct Frame: Page {
 
     func nextWork(after now: Date) -> Date? { pages.values.compactMap { $0.nextWork(after: now) }.min() }
 
-    mutating func takeNews() -> Value? {
-        for tab in Tab.allCases { if let news = pages[tab]?.takeNews() { return news } }
-        return nil
-    }
+    mutating func takeNews(of tab: Tab) -> Value? { pages[tab]?.takeNews() }
 
     mutating func takeErrandsDone() -> [String] { Tab.allCases.flatMap { pages[$0]?.takeErrandsDone() ?? [] } }
 

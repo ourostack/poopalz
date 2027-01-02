@@ -58,6 +58,8 @@ public struct Brain {
     /// for as long as this lives.
     private var working: [String: (job: Job, page: Int)] = [:]
     private var jobs = 0
+    /// Those a page dealt with in this message, also when it closed by doing so.
+    private var errandsDone: [String] = []
 
     private let find: @Sendable (String, Value, Date) -> (any Page)?
 
@@ -116,12 +118,15 @@ public struct Brain {
                 settle(open[place].page.hear(Event(id: open[place].name, name: "shown"), now: now), place, &written, &bytes, now: now)
             }
         }
-        while let top = open.last, top.number > shown {
-            shown = top.number
-            at = open.count - 1
-            settle(open[at].page.hear(Event(id: top.name, name: "shown", value: said), now: now), at, &written, &bytes, now: now)
-            said = .nothing
+        func showNew() {
+            while let top = open.last, top.number > shown {
+                shown = top.number
+                at = open.count - 1
+                settle(open[at].page.hear(Event(id: top.name, name: "shown", value: said), now: now), at, &written, &bytes, now: now)
+                said = .nothing
+            }
         }
+        showNew()
         switch (message.type, message.id) {
         case ("wake", _): tell("due", &written, &bytes, now: now)
         case ("life", _) where message.state == "foreground", ("device", _) where message.change == "network" && message.value == "online": tell("again", &written, &bytes, now: now)
@@ -133,10 +138,12 @@ public struct Brain {
             settle(open[at].page.hear(Event(id: open[at].name, name: "shown"), now: now), at, &written, &bytes, now: now)
         }
         pass(&written, &bytes, now: now)
-        var errandsDone: [String] = []
+        // What one heard may have opened another.
+        showNew()
         for at in open.indices { errandsDone += open[at].page.takeErrandsDone() }
+        defer { errandsDone = [] }
         let focus = open[open.count - 1].page.takeFocus(), say = open[open.count - 1].page.takeSay()
-        let wakeAt = open.flatMap { [$0.page.nextChange(after: now), $0.page.nextWork(after: now)] }.compactMap { $0 }.min().map(Self.milliseconds)
+        let wakeAt = open.flatMap { [$0.page.nextChange(after: now), $0.page.nextWork(after: now).map { max($0, now.addingTimeInterval(1)) }] }.compactMap { $0 }.min().map(Self.milliseconds)
         // A host takes only its own version, and Apple's is at 3 before Android's and the web's. No page reads what 3 adds.
         return try Packet(json: JSONEncoder().encode(Reply(v: message.v == 3 ? 3 : 2, tree: tree(now: now), jobs: written.isEmpty ? nil : written, wakeAt: wakeAt, focus: focus, say: say, canBack: open.count > 1, errandsDone: errandsDone.isEmpty ? nil : errandsDone)), bytes: bytes)
     }
@@ -149,19 +156,22 @@ public struct Brain {
             working[id] = (job, open[place].number)
             written.append(Job(id: id, work: job.work).written(bytes: &bytes))
         }
+        errandsDone += open[place].page.takeErrandsDone()
         if let go = open[place].page.takeGo() { self.go(go, from: place, &written, &bytes, now: now) }
     }
 
+    private struct Teller: Equatable { var number: Int, tab: Frame.Tab? = nil }
+
     /// Has every open page hear something that isn't about what's on the screen, but for the one it came from.
-    private mutating func tell(_ name: String, id: String? = nil, saying value: Value = .nothing, except teller: Int? = nil, _ written: inout [Job.Written], _ bytes: inout [Data], now: Date) {
-        for number in open.map(\.number) where number != teller {
+    private mutating func tell(_ name: String, id: String? = nil, saying value: Value = .nothing, except teller: Teller? = nil, _ written: inout [Job.Written], _ bytes: inout [Data], now: Date) {
+        for number in open.map(\.number) where Teller(number: number) != teller {
             func place() -> Int? { open.firstIndex { $0.number == number } }
             guard let at = place() else { continue }
             guard var frame = open[at].page as? Frame else {
                 settle(open[at].page.hear(Event(id: id ?? open[at].name, name: name, value: value), now: now), at, &written, &bytes, now: now)
                 continue
             }
-            for tab in Frame.Tab.allCases {
+            for tab in Frame.Tab.allCases where Teller(number: number, tab: tab) != teller {
                 let job = frame.tell(tab, Event(id: id ?? tab.page, name: name, value: value), now: now)
                 open[at].page = frame
                 settle(job, at, &written, &bytes, now: now)
@@ -174,10 +184,17 @@ public struct Brain {
     /// Passes on what pages have to say to each other. One can answer another's, but never for ever.
     private mutating func pass(_ written: inout [Job.Written], _ bytes: inout [Data], now: Date) {
         for _ in 0..<8 {
-            var said: (by: Opened, news: Value)?
-            for at in open.indices where said == nil { said = open[at].page.takeNews().map { (open[at], $0) } }
+            var said: (by: Teller, name: String, news: Value)?
+            for at in open.indices where said == nil {
+                guard var frame = open[at].page as? Frame else {
+                    said = open[at].page.takeNews().map { (Teller(number: open[at].number), open[at].name, $0) }
+                    continue
+                }
+                for tab in Frame.Tab.allCases where said == nil { said = frame.takeNews(of: tab).map { (Teller(number: open[at].number, tab: tab), tab.page, $0) } }
+                open[at].page = frame
+            }
             guard let said else { return }
-            tell("news", id: said.by.name, saying: said.news, except: said.by.number, &written, &bytes, now: now)
+            tell("news", id: said.name, saying: said.news, except: said.by, &written, &bytes, now: now)
         }
     }
 

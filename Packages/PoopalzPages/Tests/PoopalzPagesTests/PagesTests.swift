@@ -139,8 +139,12 @@ import Testing
         let errand = try tell(#"{"type":"errand","now":0,"id":"e1","value":{"sentAsleep":{}}}"#)
         #expect(errand.jobs?.map(\.kind) == ["drop errand e1", "pals errand e1", "a errand e1"] && errand.errandsDone == ["e1"])
         #expect(errand.wakeAt == 60_000)
-        let after = try tell(wake)
-        #expect(after.errandsDone == nil)
+        // What's overdue is asked about again in a moment, never at once.
+        let after = try tell(#"{"type":"wake","now":60000}"#)
+        #expect(after.errandsDone == nil && after.wakeAt == 61_000)
+        // A tab hears the next one, as do the pages over it.
+        _ = try tell(#"{"type":"event","now":0,"event":"press","id":"back"}"#)
+        #expect(try heard(#"{"type":"event","now":0,"event":"tell","id":"b"}"#) == ["drop news pals"])
     }
 
     /// Only Drop does the errands and has work for later.
