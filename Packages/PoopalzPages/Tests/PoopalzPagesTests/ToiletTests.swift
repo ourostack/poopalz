@@ -10,9 +10,9 @@ import Testing
 
     @Test func aReactionIsSentAndTakenBack() throws {
         var brain = Brain()
-        #expect(try words(&brain, message("start")).prefix(6) == ["Felix", "dropped a stanky one · 6 minutes ago", "😷", "“Open a window. Open them all.”", "🙌 Maya", "React 🙌"])
-        #expect(try words(&brain, press(after: 1))[4...5] == ["🙌 You, Maya", "Take back 🙌"])
-        #expect(try words(&brain, press(after: 2))[4...5] == ["🙌 Maya", "React 🙌"])
+        #expect(try words(&brain, message("start")).prefix(6) == ["Felix", "dropped a stanky one · 6 minutes ago", "😷", "“Open a window. Open them all.”", "🥣 Felix's inner bowl: only pals they picked", "Type 6, in a hurry"])
+        #expect(try words(&brain, press(after: 1))[8...9] == ["🙌 You, Maya", "Take back 🙌"])
+        #expect(try words(&brain, press(after: 2))[8...9] == ["🙌 Maya", "React 🙌"])
     }
 
     @Test func theTimeMovesOnWhenAskedTo() throws {
@@ -46,6 +46,89 @@ import Testing
     func theirOwnWordsComeBeforeOurs(words: String?, ours: String?, shown: String?) {
         let item = FeedItem(id: "d", from: maya, type: .baby, at: now, mine: false, words: words, ourLine: ours)
         #expect(texts(holding(item).page(now: now)).dropFirst(3) == [shown].compactMap { $0.map(Prop.text) }[...])
+    }
+
+    @Test func meTooIsADropOfYourOwnAndCanBeSaidOnce() {
+        var toilet = holding(FeedItem(id: "d", from: maya, type: .baby, at: now, mine: false))
+        toilet.press("d-metoo", now: now)
+        #expect(toilet.takeGo() == .open("metoo", given: .fields(["pals": .number(0)])))
+        // Never mind, which brings nothing back.
+        _ = toilet.hear(Event(id: "metoo", name: "returned", value: .nothing), now: now)
+        #expect(toilet.takeGo() == nil && ids(toilet.page(now: now)).contains("d-metoo"))
+        toilet.press("d-metoo", now: now)
+        _ = toilet.takeGo()
+        _ = toilet.hear(Event(id: "metoo", name: "returned", value: .fields(["kind": "spicy"])), now: now)
+        #expect(toilet.takeGo() == .open("loo", given: .fields(["drop": "d-too-1", "kind": "spicy", "pals": .number(0), "name": .text(me.name)])))
+        #expect(toilet.items.map(\.type) == [.spicy, .baby] && toilet.items[0].mine)
+        #expect(!ids(toilet.page(now: now)).contains("d-metoo"))
+    }
+
+    @Test func meTooGoesAfterAnHourAndIsNeverOnYourOwn() {
+        let theirs = holding(FeedItem(id: "d", from: maya, type: .baby, at: now, mine: false))
+        #expect(ids(theirs.page(now: now.addingTimeInterval(3599))).contains("d-metoo"))
+        #expect(!ids(theirs.page(now: now.addingTimeInterval(3600))).contains("d-metoo"))
+        let own = ids(holding(FeedItem(id: "d", from: me, type: .baby, at: now, mine: true, here: true)).page(now: now))
+        #expect(!own.contains("d-metoo") && !own.contains("d-barge"))
+    }
+
+    @Test func bargingInOpensThePalsLooWithThePalInIt() throws {
+        var toilet = holding(FeedItem(id: "d", from: maya, type: .baby, at: now, mine: false, here: true))
+        toilet.press("d-barge", now: now)
+        guard case .open("loo", let given)? = toilet.takeGo() else { Issue.record("It opened no loo"); return }
+        let said = texts(Loo(given: given, now: now).page(now: now))
+        #expect(said.contains("Maya's loo"))
+        #expect(given["people"]?.list?.first?["name"]?.text == "Maya")
+        // They've gone.
+        toilet.items[0].here = nil
+        toilet.press("d-barge", now: now)
+        #expect(toilet.takeGo() == nil)
+    }
+
+    /// The phone's own back closes the loo without asking it, so the feed hears of your drop when you drop it.
+    @Test func meTooInThePalsLooCountsInTheFeed() throws {
+        var toilet = holding(FeedItem(id: "d", from: maya, type: .warning, at: now, mine: false, here: true))
+        toilet.press("d-barge", now: now)
+        guard case .open("loo", let given)? = toilet.takeGo() else { Issue.record("It opened no loo"); return }
+        var loo = Loo(given: given, now: now)
+        #expect(given["people"]?.list?.first?["poo"]?.flag == false)
+        #expect(loo.takeNews() == nil)
+        func say(_ kind: Value) throws {
+            _ = loo.hear(Event(id: "metoo", name: "returned", value: .fields(["kind": kind])), now: now)
+            let news = loo.takeNews()
+            _ = toilet.hear(Event(id: "loo", name: "news", value: try #require(news)), now: now)
+        }
+        try say("warning")
+        #expect(toilet.items.map(\.type) == [.warning, .warning] && !ids(toilet.page(now: now)).contains("d-metoo"))
+        try say("spicy")
+        #expect(toilet.items.map(\.type) == [.spicy, .warning])
+        _ = toilet.hear(Event(id: "loo", name: "news", value: .fields(["drop": "d-too-1", "kind": .nothing])), now: now)
+        #expect(toilet.items.map(\.id) == ["d"] && !ids(toilet.page(now: now)).contains("d-metoo"))
+    }
+
+    @Test func aSecondVisitIsASecondDrop() {
+        var toilet = holding(FeedItem(id: "d", from: maya, type: .baby, at: now, mine: false, here: true))
+        for kind in ["spicy", "giant"] {
+            toilet.press("d-barge", now: now)
+            guard case .open("loo", let given)? = toilet.takeGo() else { Issue.record("It opened no loo"); return }
+            _ = toilet.hear(Event(id: "loo", name: "news", value: .fields(["drop": given["drop"] ?? .nothing, "kind": .text(kind)])), now: now)
+        }
+        #expect(toilet.items.map(\.type) == [.giant, .spicy, .baby])
+    }
+
+    @Test func anEmptyToiletSendsYouToTheWheel() {
+        let duo = Toilet.Duo(pal: maya, since: now)
+        for (duos, title) in [([], "All quiet in here"), ([duo], "Who's going first?")] as [([Toilet.Duo], Prop)] {
+            var toilet = Toilet(items: [], me: me, calendar: Calendar(identifier: .gregorian), duos: duos)
+            #expect(texts(toilet.page(now: now)).contains(title))
+            toilet.press("toilet-pick", now: now)
+            #expect(toilet.takeGo() == .to("drop"))
+        }
+    }
+
+    @Test func aDuoSitsAmongTheDropsByItsDay() {
+        let drops = [0.0, 7200].map { FeedItem(id: "d\(Int($0))", from: maya, type: .baby, at: now.addingTimeInterval(-$0), mine: false) }
+        let toilet = Toilet(items: drops, me: me, calendar: Calendar(identifier: .gregorian), duos: [.init(pal: maya, since: now.addingTimeInterval(-3600))])
+        #expect(toilet.page(now: now).children.map(\.id) == ["d0", "duo-maya", "d7200"])
     }
 
     @Test func everyIdIsItsOwn() {
