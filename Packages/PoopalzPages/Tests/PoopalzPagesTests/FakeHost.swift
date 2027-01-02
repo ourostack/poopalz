@@ -131,6 +131,7 @@ struct FakeHost {
         case "key-read": return keys[name].map { done(0, [$0]) } ?? failed("missing")
         case "key-write": keys[name] = try #require(sent)
         case "key-delete": return keys.removeValue(forKey: name) == nil ? failed("missing") : done()
+        case "file-write": files[name] = try #require(sent)
         case "file-read": return files[name].map { done(0, [$0]) } ?? failed("missing")
         case "file-delete": return files.removeValue(forKey: name) == nil ? failed("missing") : done()
         default: return nil

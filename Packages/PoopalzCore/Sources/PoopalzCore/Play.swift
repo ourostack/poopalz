@@ -32,9 +32,6 @@ public struct LateVisit: Codable, Sendable, Equatable {
     }
 }
 
-/// Who you can share a loo with. Older versions of the app ask for only pals.
-public enum Company: String, Codable, Sendable { case pals, anyone }
-
 /// What a phone in the loo tells the others.
 public enum PlaySaid: Sendable, Equatable {
     /// A thing was touched. `chucked` when it's a new one, which is all the server counts.

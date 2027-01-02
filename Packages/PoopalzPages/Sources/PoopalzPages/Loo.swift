@@ -19,7 +19,10 @@ struct Loo: Page {
     private let room: String
     private var people: [PlayPerson]
     /// How many pals you tell, or `everyone` while the page doesn't know how many that is.
-    private let pals: Int
+    private var pals: Int
+    /// What the page that sends yours calls it, when it really goes.
+    private let drop: String?
+    private var news: Value?
     static let everyone = -1
     /// How yours went: what your pals were told.
     private var told: String?
@@ -40,6 +43,7 @@ struct Loo: Page {
     /// with made-up pals, and `/loo?people=12` makes that many.
     init(given: Value, now: Date) {
         host = given["pal"]?.text
+        drop = given["drop"]?.text
         name = given == .nothing ? "Sam" : given["name"]?.text
         pals = given["pals"]?.number.flatMap { Int(exactly: $0) } ?? (given == .nothing ? 2 : 0)
         let others = given == .nothing ? Self.madeUp : given["people"].flatMap { try? JSONDecoder().decode([PlayPerson].self, from: JSONEncoder().encode($0)) } ?? []
@@ -98,6 +102,7 @@ struct Loo: Page {
             // Closed without picking one, it brings nothing.
             if ending == nil, event.value["kind"] != nil, !isPooping || isBrewing { drop(Self.kind(event.value), now: now) }
         case ("scored", _) where ending == nil: if let count = Self.count(event) { say = "\(count) in the loo" }
+        case ("news", _) where event.value["drop"]?.text == drop && drop != nil: heard(event.value, now: now)
         case ("full", _) where ending == nil:
             guard let count = Self.count(event) else { break }
             say = "\(count) in the loo!"
@@ -106,6 +111,26 @@ struct Loo: Page {
         }
         if buttons != before { turned = now }
         return nil
+    }
+
+    /// How yours went, or that it waits. That can change more than once.
+    private mutating func heard(_ news: Value, now: Date) {
+        guard ending == nil, let words = news["told"]?.text else { return }
+        if let count = news["pals"]?.number.flatMap({ Int(exactly: $0) }) { pals = count }
+        let before = told
+        told = words
+        if headline?.under == before, showing(at: now) != nil {
+            headline?.under = words
+        } else if showing(at: now) == nil {
+            headline = Headline(words: own, under: words, until: now.addingTimeInterval(5))
+        }
+        // What hasn't been said yet was that it's on its way.
+        say = say != nil && !landed ? "Dropped. \(words)" : words
+    }
+
+    mutating func takeNews() -> Value? {
+        defer { news = nil }
+        return news
     }
 
     private static func count(_ event: Event) -> Int? { event.value["count"]?.number.flatMap { Int(exactly: $0) } }
@@ -137,8 +162,13 @@ struct Loo: Page {
         guard let place = people.firstIndex(where: { $0.seat == you }) else { return }
         landed = isBrewing
         (people[place].kind, people[place].poo) = (kind, kind != .warning)
-        told = landed && pals != 0 ? "Your pals can see how it ended." : Self.sent(to: pals)
-        say = landed ? told : "Dropped. \(told ?? "")"
+        if let drop {
+            told = pals == 0 ? nil : "Telling your pals…"
+            if landed { news = .fields(["drop": .text(drop), "kind": .text(kind.rawValue)]) }
+        } else {
+            told = landed && pals != 0 ? Self.ended : Self.sent(to: pals)
+        }
+        say = landed ? told : ["Dropped.", told].compactMap { $0 }.joined(separator: " ")
         let pooping = people.filter { $0.poo && !$0.asleep }.sorted { $0.seat < $1.seat }
         // With one brewing you hear of others who are already at it, but at a pal's you saw them before.
         if pooping.count > 1, !isBrewing || host == nil {
@@ -210,7 +240,9 @@ struct Loo: Page {
         return !isPooping && others.isEmpty ? "" : PlayWords.doing(people, you: you)
     }
 
-    private static func sent(to pals: Int) -> String {
+    static let ended = "Your pals can see how it ended."
+
+    static func sent(to pals: Int) -> String {
         switch pals {
         case everyone: "Sent to your pals."
         case 0: "Logged and posted to your feed. Invite pals to share the joy."
