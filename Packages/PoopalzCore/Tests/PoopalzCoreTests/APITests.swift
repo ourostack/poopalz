@@ -158,7 +158,7 @@ private actor CountingProver: RequestProver {
         StubProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }
         StubProtocol.failures = [.networkConnectionLost]
         try await api.sendSignInCode(to: "ari@example.com", challenge: "abc")
-        try await api.count(.signupDone, build: "1", told: false)
+        try await api.count(.signupDone, build: "1")
         #expect(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "X-App-Proof") } == ["proof1", "proof2", nil])
         let body = String(decoding: try #require(StubProtocol.requests.first?.httpBody), as: UTF8.self)
         #expect(await prover.asked == Array(repeating: "POST /v1/signin/code \(body)", count: 2))
@@ -357,7 +357,7 @@ private actor CountingProver: RequestProver {
     @Test func countsAndReportsNeverCarryTheToken() async throws {
         let (api, _) = client()
         StubProtocol.handler = { _ in (202, Data(#"{"ok":true}"#.utf8)) }
-        try await api.count(.dropLogged, build: "12", told: false)
+        try await api.count(.dropLogged, build: "12")
         #expect(await api.sendDiagnostic(Data("{}".utf8)) == 202)
         #expect(StubProtocol.requests.count == 2)
         #expect(StubProtocol.requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })

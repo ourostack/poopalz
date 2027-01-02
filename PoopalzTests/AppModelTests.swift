@@ -2599,10 +2599,9 @@ struct AppModelTests {
         clock += 30 * 60
         await model.cameToFront()
         try await wait { await tried().count == 16 }
-        let (all, now) = (await tried(), await fake.shared.map(\.rawValue))
+        let all = await tried()
         #expect(all.filter { $0.hasSuffix(".shown") }.count == 14)
         #expect(all.filter { !$0.hasSuffix(".shown") } == ["try.pooping-lines.\(last).logged", "try.pooping-lines.\(last).tapped"])
-        #expect(!now.contains { $0.hasPrefix("try.") }, "never as one for PostHog")
 
         // Pings off: the last line anybody saw takes the blame, once.
         phone.says = false
@@ -2646,23 +2645,13 @@ struct AppModelTests {
         #expect(await fake.counted.filter { $0.rawValue.hasPrefix("try.") }.count == 1)
     }
 
-    /// PostHog is a new company, so whoever was here before hears about it first.
-    @Test func postHogGetsNothingUntilTheyHaveBeenTold() async throws {
-        let fake = service(for: "a")
-        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults)
-        try await model.signIn(.apple(identityToken: "t", nonce: "n", code: nil))
-        #expect(model.account != nil && !model.telemetry.told)
-        model.telemetry.count(.inviteSent)
-        try await wait { await fake.counted.contains(.inviteSent) }
-        #expect(await fake.shared.isEmpty)
-
-        model.telemetry.wasTold()
-        model.telemetry.count(.inviteAccepted)
-        try await wait { await fake.counted.contains(.inviteAccepted) }
-        #expect(await fake.shared == [.inviteAccepted])
-        #expect(Telemetry(api: fake, defaults: defaults, folder: dir).told, "asked once")
-        await model.signOut()
-        #expect(!model.telemetry.told, "the next person hasn't been")
+    /// "Don't count me" on a card that has gone was saved under the old name.
+    @Test func everybodyStartsAsCountedAndTheSwitchIsKept() {
+        defaults.set(true, forKey: "poopalz.telemetryOff")
+        func telemetry() -> Telemetry { Telemetry(api: FakePoopalzService(), defaults: defaults, folder: dir) }
+        #expect(telemetry().isOn)
+        telemetry().isOn = false
+        #expect(!telemetry().isOn)
     }
 
     /// Shortcuts comes back to say how "Run it once" went. The run itself went by the usual rules.

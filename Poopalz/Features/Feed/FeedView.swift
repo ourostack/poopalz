@@ -32,7 +32,6 @@ struct FeedView: View {
                             .padding(.horizontal, 20)
                             .padding(.vertical, 8)
                     }
-                    if model.feedLoaded { PostHogNote(telemetry: model.telemetry).padding(.horizontal, 20).padding(.vertical, 8) }
                     if model.feedEntries.isEmpty {
                         if model.feedLoaded {
                             PalEmptyState(pose: .sleepy, title: "All quiet in here",
