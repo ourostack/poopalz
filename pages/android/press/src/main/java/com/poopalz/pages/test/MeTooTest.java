@@ -20,7 +20,7 @@ public class MeTooTest {
     /** The page is taller than the screen, so what isn't there yet may be further down or up. */
     private void see(String words) {
         for (int tries = 0; tries < 12; tries++) {
-            if (phone.wait(Until.hasObject(By.text(words)), tries == 0 ? 30_000 : 1_000)) return;
+            if (tries == 0 ? Seen.here(phone, By.text(words)) : phone.wait(Until.hasObject(By.text(words)), 1_000)) return;
             // Down the edge, because a finger on the wheel turns it.
             int edge = phone.getDisplayWidth() / 40, high = phone.getDisplayHeight() * 2 / 5, low = phone.getDisplayHeight() * 3 / 5;
             phone.swipe(edge, tries < 6 ? low : high, edge, tries < 6 ? high : low, 20);

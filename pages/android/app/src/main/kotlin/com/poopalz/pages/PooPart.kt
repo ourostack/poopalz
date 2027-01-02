@@ -153,11 +153,12 @@ internal class OnStage(private val scope: CoroutineScope) {
 
     fun tell(type: String, at: Offset) = tell(type) { put("x", at.x.toDouble()).put("y", at.y.toDouble()) }
 
-    fun show(name: String, kind: String, isAlone: Boolean, isStill: Boolean) {
+    fun show(name: String, kind: String, isAlone: Boolean, isStill: Boolean, around: String?) {
         isOn = true
         tell("show") {
             put("name", name).put("kind", kind).put("isAlone", isAlone).put("isStill", isStill)
             put("zone", TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000.0)
+            put("around", around)
         }
     }
 
@@ -207,15 +208,15 @@ internal class OnStage(private val scope: CoroutineScope) {
 
 /** Keeps him going while he's on the screen. */
 @Composable
-internal fun rememberPoo(owner: String, isAlone: Boolean, kind: () -> String): OnStage {
+internal fun rememberPoo(owner: String, isAlone: Boolean, around: String?, kind: () -> String): OnStage {
     val scope = rememberCoroutineScope()
     val stage = remember { OnStage(scope) }
     val isStill = Ouro.look.reduceMotion
     val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
     val on by rememberUpdatedState(kind)
-    DisposableEffect(stage, lifecycle, owner, isAlone, isStill) {
+    DisposableEffect(stage, lifecycle, owner, isAlone, isStill, around) {
         val look = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START) stage.show(owner, on(), isAlone, isStill)
+            if (event == Lifecycle.Event.ON_START) stage.show(owner, on(), isAlone, isStill, around)
             if (event == Lifecycle.Event.ON_STOP) stage.leave()
         }
         // It hears at once where that is now.

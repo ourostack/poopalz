@@ -1,4 +1,8 @@
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
 
 /// The weekly Gut Report: this week against your own baseline, in plain words. No scores, no diagnosis.
 public struct GutReport: Equatable, Sendable {

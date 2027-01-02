@@ -65,6 +65,73 @@ import Testing
         #expect(!watch(&stage, now - 3600, now - 3480).isEmpty)
     }
 
+    // MARK: What they do on the page
+
+    private func sam(_ around: PooStage.Around) -> PooStage.Owner {
+        PooStage.Owner(name: "Sam", kind: "goodOl", isAlone: false, isStill: false, zone: 0, around: around.written)
+    }
+
+    /// On the screen for twenty seconds, with nothing going on.
+    private func settled() -> PooStage {
+        var stage = PooStage()
+        stage.hear(.show(sam), now: start)
+        watch(&stage, start, start + 20)
+        return stage
+    }
+
+    @Test func heReadsAlongAndHasAWordAboutYours() {
+        var stage = settled()
+        func says(_ around: PooStage.Around, _ now: Double) -> [String] {
+            let sayings = stage.state.sayings
+            stage.hear(.show(sam(around)), now: now)
+            return (stage.state.sayings > sayings ? [stage.state.says] : []) + watch(&stage, now, now + 0.5)
+        }
+        #expect(!says(.init(letters: 0), start + 20).isEmpty)
+        #expect(says(.init(letters: 9, hasWords: true), start + 22).isEmpty)
+        #expect(!says(.init(hasWords: true), start + 24).isEmpty)
+        // Writing nothing isn't worth a word.
+        _ = says(.init(letters: 0), start + 30)
+        #expect(says(.init(), start + 40).isEmpty)
+    }
+
+    @Test func heHasViewsOnSomeOfTheOtherLines() {
+        var stage = settled(), sayings = stage.state.sayings, now = start + 20, rolls = 0
+        while stage.state.sayings == sayings, rolls < 10 {
+            (rolls, now) = (rolls + 1, now + 0.01)
+            stage.hear(.show(sam(.init(rolls: rolls))), now: now)
+        }
+        #expect(stage.state.sayings > sayings)
+        // Sending one starts the count again, which is nobody asking for another.
+        sayings = stage.state.sayings
+        for _ in 0..<10 { now += 0.01; stage.hear(.show(sam), now: now) }
+        #expect(stage.state.sayings == sayings)
+    }
+
+    @Test func hePointsAtTheQuestionUntilItsAnswered() {
+        var stage = settled()
+        stage.hear(.show(sam(.init(isAsking: true))), now: start + 20)
+        #expect(stage.state.says == PooStage.question)
+        stage.hear(.show(sam), now: start + 25)
+        #expect(stage.state.says == "Lovely. Where were we?")
+        stage.hear(.show(sam(.init(isAsking: true))), now: start + 30)
+        stage.hear(.show(sam(.init(isHeld: true))), now: start + 35)
+        #expect(stage.state.says == "Where were we?")
+    }
+
+    /// It comes up while you're in the loo, and can go while the app is away.
+    @Test func heCatchesUpOnTheQuestionWhenHesBack() {
+        var stage = settled()
+        stage.hear(.gone, now: start + 20)
+        stage.hear(.show(sam(.init(isAsking: true))), now: start + 25)
+        #expect(stage.state.says == PooStage.question)
+        stage.hear(.gone, now: start + 30)
+        stage.hear(.show(sam), now: start + 35)
+        #expect(stage.state.says == "Where were we?")
+        stage.hear(.gone, now: start + 40)
+        stage.hear(.show(sam(.init(isAsking: true))), now: start + 1000)
+        #expect(watch(&stage, start + 1000, start + 1003).contains(PooStage.question))
+    }
+
     @Test func thePhoneRestsOnceHesFastAsleep() {
         var stage = PooStage()
         stage.hear(.show(sam), now: start)

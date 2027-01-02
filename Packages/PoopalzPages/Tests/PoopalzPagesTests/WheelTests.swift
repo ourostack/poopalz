@@ -302,6 +302,24 @@ import Testing
         #expect(saved == ["poopalz.ownWords", "poopalz.lastLines"])
     }
 
+    /// The poo in the middle has views on all of this, and only knows what the wheel says.
+    @Test func theWheelSaysWhatYoureDoing() throws {
+        var phone: [String: Value] = ["pings": "neverAsked"], wheel = Wheel(name: "Sam", pals: five)
+        func around() throws -> PooStage.Around { try JSONDecoder().decode(PooStage.Around.self, from: Data(#require(said("drop-wheel", wheel, "around")).utf8)) }
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(try around() == .init())
+        press("drop-another", &wheel)
+        press("drop-write", &wheel)
+        write("Gone", 1, &wheel)
+        #expect(try around() == .init(rolls: 1, letters: 4, hasWords: true))
+        press("drop-written", &wheel)
+        #expect(try around() == .init(rolls: 1, hasWords: true))
+        drop(&wheel, &phone)
+        #expect(try around() == .init(isAsking: true))
+        _ = wheel.hear(Event(id: "drop-no-ping", name: "press"), now: now)
+        #expect(try around() == .init())
+    }
+
     // MARK: Pings, and an idea that's in
 
     @Test func itAsksAboutPingsAfterADropOnceMoreAndThenNeverAgain() {

@@ -53,6 +53,7 @@ import XCTest
         press("Send, with #stanky")
         press("Flush 🚽")
         see(app.staticTexts["Want to know when your pals poo?"])
+        see(app.staticTexts["Quick question, just down there. No ads. Ever."])
         down()
         picture("\(look)-pings")
         press("Yes, ping me")
