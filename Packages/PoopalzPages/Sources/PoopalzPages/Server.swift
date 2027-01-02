@@ -37,9 +37,14 @@ extension Outcome {
         }
     }
 
-    func read<Answer: Decodable>(_ type: Answer.Type) -> Answer? {
+    /// Our server said something, whatever it was.
+    var hasReply: Bool { reply != nil }
+    /// It doesn't know who's asking any more.
+    var isSignedOut: Bool { reply?.status == 401 }
+
+    func read<Answer: Decodable>(_ type: Answer.Type, by decoder: JSONDecoder = JSONDecoder()) -> Answer? {
         guard let reply, 200..<300 ~= reply.status else { return nil }
-        return try? JSONDecoder().decode(type, from: reply.body)
+        return try? decoder.decode(type, from: reply.body)
     }
 
     var refusal: Refusal? { reply.flatMap { try? JSONDecoder().decode(Refused.self, from: $0.body) }?.error }

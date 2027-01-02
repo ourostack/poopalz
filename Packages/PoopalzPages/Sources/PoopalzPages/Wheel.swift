@@ -50,6 +50,10 @@ struct Wheel: Page {
     private var go: Go?
     /// When you came back from the loo. Taps meant for it mustn't send another as it goes.
     private var back: Date?
+    /// Yours on their way to your pals.
+    private var outgoing = Outgoing()
+    /// What it keeps is being read or saved, and then it looks at pings.
+    private var isKeeping = false, looksAtPings = false
 
     init(name: String, pals: [PersonRef]) { (self.name, self.pals, madeUp) = (name, pals, (name, pals)) }
 
@@ -69,7 +73,22 @@ struct Wheel: Page {
             if let kind = PooType.onTheWheel.first(where: { $0.rawValue == event.value["kind"]?.text }) { type = kind }
             idea = Self.idea(event.value["idea"]?.text) ?? idea
             isComingUp = true
+            outgoing.shown(noSignal: event.value["signal"] == "none")
             return mine.shown()
+        case ("again", _):
+            outgoing.again()
+            // Coming up, it's looking already. Under your loo it isn't, and what waits needs to know whose it is.
+            return !mine.isReading && who != .nobody && mine.token == nil ? mine.shown() : next(now)
+        case ("due", _):
+            outgoing.due(now: now)
+            return next(now)
+        case ("errand", let id):
+            outgoing.errand(id, event.value)
+            return next(now)
+        case ("news", _):
+            guard let drop = event.value["drop"]?.text, let kind = event.value["kind"]?.text.flatMap(PooType.init(rawValue:)) else { break }
+            outgoing.land(drop, as: kind, says: outgoing.canLand(drop) ? Says(line: nextLine(for: kind)) : Says(), now: now)
+            return next(now)
         case ("change", "drop-own"): if let text = event.text, let edit = event.edit { _ = words.take(fitting(text), edit) }
         case ("submit", "drop-own"), ("press", "drop-written"): isWriting = false
         case ("press", "drop-write"): (isWriting, focus) = (true, "drop-own")
@@ -85,7 +104,7 @@ struct Wheel: Page {
         case ("send", "drop-wheel"), ("press", "drop-brewing"):
             guard back.map({ now.timeIntervalSince($0) > 0.8 }) ?? true else { break }
             send(event.name == "send" ? type : .warning, now: now)
-            return keep()
+            return next(now)
         case ("press", "drop-how"): go = .open("how")
         case ("press", let id):
             if let said = ownWords.first(where: { $0.id == id }) { words.put(said.words); isWriting = false }
@@ -98,6 +117,7 @@ struct Wheel: Page {
     /// It opens your loo, with the next one back at all your pals.
     private mutating func send(_ kind: PooType, now: Date) {
         let own = words.trimmed
+        let says = !isToNobody && !own.isEmpty ? Says(words: own) : Says(line: kind == .warning ? warningLine : line)
         if !isToNobody, !own.isEmpty {
             ownWords = Array(([newly(own)] + ownWords.filter { $0.words != own }).prefix(3))
             unsaved.insert(.ownWords)
@@ -107,10 +127,30 @@ struct Wheel: Page {
             unsaved.insert(.lastLines)
         }
         unasked = kind == .warning ? nil : now
-        go = .open("loo", given: .fields(["kind": .text(kind.rawValue), "pals": .number(Double(chosen.isEmpty && !knowsAll ? Loo.everyone : told.count)), "name": .text(name)]))
+        let audience = chosen.isEmpty ? Audience.all : .pals(told(of: chosen))
+        // The server has the last word on how many there are, and nobody made up ever goes to it.
+        let isMadeUp = who == .nobody && !chosen.isEmpty && mine.isReading
+        var given: [String: Value] = ["kind": .text(kind.rawValue), "pals": .number(Double(chosen.isEmpty && !knowsAll ? Loo.everyone : told.count)), "name": .text(name)]
+        given["drop"] = outgoing.send(kind, to: isMadeUp ? .pals([]) : audience, says: says, isReading: mine.isReading, now: now).map(Value.text)
+        if kind == .warning, says.line != nil, given["drop"] != nil { _ = nextLine(for: kind) }
+        isKeeping = true
+        go = .open("loo", given: .fields(given))
         (chosen, rolls, isChoosing, isWriting) = ([], 0, false, false)
         words.clear()
     }
+
+    /// The one after the last you sent, which makes it the last. A 🚨 and what it became have no line on the page to pick.
+    private mutating func nextLine(for kind: PooType) -> Int {
+        let line = Self.line(after: last[kind], of: kind)
+        last[kind] = line
+        unsaved.insert(.lastLines)
+        isKeeping = true
+        return line
+    }
+
+    private var warningLine: Int { Self.line(after: last[.warning], of: .warning) }
+
+    private static func line(after last: Int?, of kind: PooType, rolls: Int = 0) -> Int { ((last.map { $0 + 1 } ?? 0) + rolls) % max(1, Says.count(for: kind)) }
 
     private mutating func newly(_ words: String) -> Said {
         saidSoFar += 1
@@ -118,6 +158,20 @@ struct Wheel: Page {
     }
 
     // MARK: What it keeps
+
+    /// The next job, now that something has happened. Yours are saved first, then the quick things, and our server is last.
+    private mutating func next(_ now: Date) -> Job? {
+        if let job = outgoing.save() { return job }
+        if isKeeping {
+            if let job = keep() { return job }
+            isKeeping = isAsking
+        }
+        if looksAtPings {
+            looksAtPings = false
+            if let job = pushAsking.shown() { return job }
+        }
+        return outgoing.send(token: mine.token, isReading: mine.isReading, now: now) ?? mine.fetch()
+    }
 
     /// The next thing to read or save, one at a time.
     private mutating func keep() -> Job? {
@@ -139,24 +193,32 @@ struct Wheel: Page {
     /// What can't be read or saved now is tried again the next time you send one or come back to the page.
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
         if YouAndPals.isMine(id) {
-            let next = mine.answer(id, outcome)
+            if mine.isFetched(id) { outgoing.reached(outcome.hasReply) }
+            let wasReading = mine.isReading, job = mine.answer(id, outcome)
             takeMine()
-            guard isComingUp, !mine.isReading else { return next }
-            isComingUp = false
-            return keep() ?? pushAsking.shown() ?? mine.fetch()
+            if wasReading, !mine.isReading {
+                outgoing.know(mine.who)
+                if isComingUp { (isComingUp, isKeeping, looksAtPings) = (false, true, true) }
+            }
+            return job ?? next(now)
         }
-        guard let kept = Kept(rawValue: id) else { return pushAsking.answer(id, outcome) ?? mine.fetch() }
-        isAsking = false
+        if Outgoing.isMine(id) {
+            outgoing.answer(id, outcome, now: now)
+            return next(now)
+        }
+        guard let kept = Kept(rawValue: id) else { return pushAsking.answer(id, outcome) ?? next(now) }
+        (isAsking, looksAtPings) = (false, true)
         let isSaved = haveRead.contains(kept)
         switch outcome {
         case .value(let value, _): if !isSaved { take(value, kept) }
         case .failed("missing") where !isSaved, .failed("damaged") where !isSaved: break
         default:
             if isSaved { unsaved.insert(kept) }
-            return pushAsking.shown() ?? mine.fetch()
+            isKeeping = false
+            return next(now)
         }
         haveRead.insert(kept)
-        return keep() ?? pushAsking.shown() ?? mine.fetch()
+        return next(now)
     }
 
     private mutating func takeMine() {
@@ -184,6 +246,10 @@ struct Wheel: Page {
         }
     }
 
+    func nextWork(after now: Date) -> Date? { outgoing.nextWork(isReading: mine.isReading) }
+    mutating func takeNews() -> Value? { outgoing.takeNews() }
+    mutating func takeErrandsDone() -> [String] { outgoing.takeErrandsDone() }
+
     mutating func takeFocus() -> String? {
         defer { focus = nil }
         return focus
@@ -198,7 +264,7 @@ struct Wheel: Page {
 
     /// Which of our lines the page shows: the one after the last you sent. The iPhone app starts anywhere, but this page has
     /// to look the same in every picture.
-    private var line: Int { ((last[type].map { $0 + 1 } ?? 0) + rolls) % max(1, Says.count(for: type)) }
+    private var line: Int { Self.line(after: last[type], of: type, rolls: rolls) }
 
     /// The pals of these you still have.
     private func told(of ids: Set<String>) -> [String] { pals.map(\.id).filter(ids.contains) }
@@ -230,7 +296,7 @@ struct Wheel: Page {
             row("drop-to", [Node("Text", "drop-who", ["text": .text(goesTo), "tone": "muted"])] + (canChoose && !isChoosing ? [choose("Pick who gets it")] : [])),
         ] + choosing + says + [
             button("drop-brewing", kept("One brewing? \(warns) 🚨"), ["variant": "soft"]),
-        ] + last(now: now))
+        ] + outgoing.words.enumerated().map { Node("Text", "drop-waiting-\($0.offset)", ["text": .text($0.element), "tone": "muted"]) } + last(now: now))
     }
 
     /// One thing at a time under the wheel: an idea that's in, the question about pings, or how yours was.

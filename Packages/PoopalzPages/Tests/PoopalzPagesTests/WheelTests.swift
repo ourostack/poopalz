@@ -424,7 +424,7 @@ import Testing
         #expect(said("drop-brewing", wheel) == "One brewing? Warn them\u{00A0}🚨" && said("drop-line", wheel) != nil)
         var sending = wheel
         send(&sending)
-        #expect(sending.takeGo() == .open("loo", given: .fields(["kind": "goodOl", "pals": .number(-1), "name": "Riley"])))
+        #expect(sending.takeGo() == .open("loo", given: .fields(["kind": "goodOl", "pals": .number(-1), "name": "Riley", "drop": "1"])))
         press("drop-pal-kim", &wheel)
         #expect(said("drop-who", wheel) == (kept == nil ? "To all your pals" : "To Kim"))
         serve(shown(&wheel), &wheel, &phone, server: #"{"pals":[]}"#)
@@ -504,6 +504,11 @@ import Testing
             }
             if case .ask("App.Pings", _, _) = job.work {
                 next = wheel.answer(job.id, phone["pings"].map { .value(.fields(["pings": $0]), bytes: []) } ?? .failed("unsupported"), now: now)
+                continue
+            }
+            // `OutgoingTests` has a phone that keeps files.
+            if case .ask(let kind, _, _) = job.work, kind.hasPrefix("file-") || ["App.Export", "App.SendAsleep"].contains(kind) {
+                next = wheel.answer(job.id, .failed("unsupported"), now: now)
                 continue
             }
             guard case .ask(let kind, let input, _) = job.work, let key = input["key"]?.text else { Issue.record("asked for \(job)"); return nil }

@@ -27,16 +27,21 @@ struct YouAndPals {
     /// The phone still has something to say.
     private(set) var isReading = false
 
+    /// Whether that's the answer to `fetch`.
+    func isFetched(_ id: String) -> Bool { id == self.id(.pals) }
+
     private enum Step: String, CaseIterable { case account, kept, token, pals }
     /// Each look has its own, so a late answer to an older one, maybe about somebody else, changes nothing.
     private var round = 0
-    private var token: String?
+    /// The one they signed in with, once the phone has given it.
+    private(set) var token: String?
+    private var hasFetched = false
 
     static func isMine(_ id: String) -> Bool { id.hasPrefix("you-") }
 
     /// Looks again, because somebody may have signed in or out, or made a pal, since.
     mutating func shown() -> Job {
-        (round, isReading, token) = (round + 1, true, nil)
+        (round, isReading, token, hasFetched) = (round + 1, true, nil, false)
         return ask(.account)
     }
 
@@ -65,8 +70,8 @@ struct YouAndPals {
 
     /// Asks our server for your pals, once for each look.
     mutating func fetch() -> Job? {
-        guard let token else { return nil }
-        self.token = nil
+        guard let token, !hasFetched else { return nil }
+        hasFetched = true
         return Job(id: id(.pals), work: .request("GET", "/v1/pals", token: token))
     }
 
