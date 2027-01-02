@@ -26,8 +26,8 @@ struct FakeHost {
     /// The settings, keys and files it won't let go of or read.
     var locked: Set<String> = []
     var hasExport = false
-    /// What iOS was last given to send while the app is closed, and whether the token was still here then.
-    private(set) var asleep: (items: Value?, hasToken: Bool)?
+    /// iOS has a copy of the drops waiting to go.
+    var hasDropsAsleep = false
     /// Without this, the test answers for the phone too.
     private let phoneAnswers: Bool
 
@@ -109,7 +109,8 @@ struct FakeHost {
             return done()
         }
         if kind == "App.SendAsleep" {
-            asleep = (try JSONDecoder().decode(Value.self, from: JSONSerialization.data(withJSONObject: input))["items"], keys["api-token"] != nil)
+            // While somebody is still signed in, so the next one can't be who it goes as.
+            if (input["items"] as? [Any])?.isEmpty == true, keys["api-token"] != nil { hasDropsAsleep = false }
             return done()
         }
         if kind == "file-list" { return done(files.keys.filter { !$0.contains("/") }.sorted()) }
