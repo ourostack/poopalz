@@ -51,7 +51,7 @@ const codeFor = (address, from) => until(`an email to ${address}`, () => {
 });
 
 const cases = {
-  async "somebody new"({ page, see, picture, address }) {
+  async "somebody new"({ page, see, picture, address, name }) {
     await page.goto(APP);
     await see("Who goes there?");
     await picture("1-address");
@@ -77,10 +77,10 @@ const cases = {
     await page.keyboard.type(code);
 
     await see("What should your pals call you?");
-    await page.keyboard.type("Test Pal");
+    await page.keyboard.type(name);
     await picture("5-name");
     await page.getByRole("button", { name: "That's me" }).click();
-    await see("dropped a stanky one · 6 minutes ago");
+    await see("To all 2 pals");
   },
 
   async "the same person in another browser"({ page, see, address }) {
@@ -90,7 +90,7 @@ const cases = {
     await page.getByRole("button", { name: "Email me a code" }).click();
     await see("Check your email");
     await page.keyboard.type(await codeFor(address, from));
-    await see("dropped a stanky one · 6 minutes ago");
+    await see("To all 2 pals");
   },
 };
 
@@ -105,6 +105,8 @@ try {
   for (const kind of [chromium, firefox, webkit]) {
     const browser = await kind.launch();
     const address = `${kind.name()}@example.com`;
+    // Their handle is made from their name, and nobody can have somebody else's.
+    const pal = `Test ${kind.name()}`;
     // A phone in the light, then a computer in the dark.
     for (const [name, use] of Object.entries(cases)) {
       const first = name === "somebody new";
@@ -128,10 +130,10 @@ try {
         pictured = false;
       };
       try {
-        await use({ page, address, picture, see: (words) => page.getByText(words, { exact: true }).waitFor({ timeout: 20_000 }) });
+        await use({ page, address, name: pal, picture, see: (words) => page.getByText(words, { exact: true }).waitFor({ timeout: 20_000 }) });
       } catch (error) {
         wrong.push(error.message);
-        await picture("failed");
+        await picture(`failed-${name.replaceAll(" ", "-")}`);
       }
       console.log(wrong.length ? "✗" : "✓", kind.name(), name, wrong.join("\n"));
       if (wrong.length) process.exitCode = 1;
