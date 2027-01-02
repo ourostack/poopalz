@@ -29,6 +29,7 @@ targets:
       # How today's app draws him, until it draws its pages this way too.
       - ../../Poopalz/Features/Wheel/ShowDrawing.swift
       - ../../Poopalz/Design/Palette.swift
+      - ../../Poopalz/Resources/Assets.xcassets # has the pals
     dependencies:
       - package: PoopalzCore
         product: PoopalzCore
@@ -39,6 +40,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.pages
+        ASSETCATALOG_COMPILER_APPICON_NAME: "" # so it isn't taken for the app itself
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1"
     info:
