@@ -1,4 +1,8 @@
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
 
 /// A gentle "worth getting checked" nudge. Track and nudge, never diagnose: most of these have harmless causes
 /// (ACS, "Signs and symptoms of colon cancer"), but a doctor should be the one to say so.
