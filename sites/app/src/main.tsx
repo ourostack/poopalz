@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState, useSyncExternalStore } from "react";
+import { StrictMode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { OuroScreen, type OuroScreenProps } from "@/components/ouro/ouro-screen/ouro-screen";
 import { PageSection, PageShell } from "@/components/ouro/page-shell/page-shell";
@@ -14,7 +14,17 @@ const catalog = screenCatalog(parts as unknown as Parameters<typeof screenCatalo
 function Screen(props: Pick<OuroScreenProps, "tree" | "onEvent">) {
   const screen = <OuroScreen catalog={catalog} components={components} onProblems={(problems) => console.error("problems", JSON.stringify(problems))} {...props} />;
   // It fills the window and has a bar and a main of its own.
-  if (props.tree.component === "Screen.Page") return screen;
+  const isWhole = props.tree.component === "Screen.Page";
+  const was = useRef(isWhole);
+  useEffect(() => {
+    if (was.current === isWhole) return;
+    was.current = isWhole;
+    // With or without the shell it's a new screen, and the button that was pressed went with the old one.
+    if (document.activeElement !== document.body) return;
+    const root = document.querySelector<HTMLElement>('[data-slot="ouro-screen"]');
+    if (root) (root.tabIndex = -1, root.focus({ preventScroll: true }));
+  }, [isWhole]);
+  if (isWhole) return screen;
   return (
     <PageShell>
       <main>
