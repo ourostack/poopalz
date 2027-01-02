@@ -883,12 +883,15 @@ struct AppModelTests {
     }
 
     @Test func aLogWorkedOnceItsSavedEvenIfPalsHearLater() {
-        func worked(_ outcome: AppModel.DropOutcome, to audience: Audience = .all, isSaved: Bool = true) -> Bool { AppModel.worked(outcome, to: audience, isSaved: isSaved) }
-        #expect(worked(.sent(recipients: 2)))
-        #expect(worked(.queued))
-        #expect(worked(.loggedOnly("Logged privately."), to: .pals([])))
-        #expect(!worked(.loggedOnly("Logged privately. They're not your pal.")))
-        #expect(!worked(.queued, isSaved: false))
+        func ended(_ outcome: AppModel.DropOutcome, isSaved: Bool = true, isDeleted: Bool = false) -> OuroActionReport.Outcome {
+            AppModel.howItEnded(outcome, isSaved: isSaved, isDeleted: isDeleted)
+        }
+        #expect(ended(.sent(recipients: 2)) == .worked)
+        #expect(ended(.queued) == .worked)
+        #expect(ended(.loggedOnly(AppModel.privateWords)) == .worked)
+        #expect(ended(.loggedOnly("Logged privately. They're not your pal.")) == .failed)
+        #expect(ended(.queued, isSaved: false) == .failed)
+        #expect(ended(.loggedOnly("Logged privately. You deleted it."), isDeleted: true) == .cancelled)
     }
 
     @Test func whatYouDidIsCountedOnceThereIsALine() async throws {
