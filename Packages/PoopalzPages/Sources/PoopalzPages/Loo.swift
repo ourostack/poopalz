@@ -34,16 +34,16 @@ struct Loo: Page {
     /// When a button last became another one.
     private var turned = Date.distantPast
     private var next: Go?
-    /// The pal's drop you joined, so the page that opened this hears what yours was, however this closes.
-    private let joining: String?
+    /// What the page that opened this calls your drop, so that page hears what it was, however this closes.
+    private let drop: String?
     private var news: Value?
 
     /// `pal` is whose loo you came in to. Without one it's yours, and `kind` is what you dropped. `people` are the others in
-    /// it, as the server sends them, `pals` is how many you tell, and `name` is yours. `joining` is the pal's drop that yours is a "me too" to. With nothing given at all, it's yours
+    /// it, as the server sends them, `pals` is how many you tell, and `name` is yours. `drop` is what your drop is called in the news this sends of it. With nothing given at all, it's yours
     /// with made-up pals, and `/loo?people=12` makes that many.
     init(given: Value, now: Date) {
         host = given["pal"]?.text
-        joining = given["joining"]?.text
+        drop = given["drop"]?.text
         name = given == .nothing ? "Sam" : given["name"]?.text
         pals = given["pals"]?.number.flatMap { Int(exactly: $0) } ?? (given == .nothing ? 2 : 0)
         let others = given == .nothing ? Self.madeUp : given["people"].flatMap { try? JSONDecoder().decode([PlayPerson].self, from: JSONEncoder().encode($0)) } ?? []
@@ -131,7 +131,7 @@ struct Loo: Page {
 
     /// With no `kind` it was a false alarm.
     private mutating func tell(_ kind: PooType?) {
-        if let joining { news = .fields(["joining": .text(joining), "kind": kind.map { .text($0.rawValue) } ?? .nothing]) }
+        if let drop { news = .fields(["drop": .text(drop), "kind": kind.map { .text($0.rawValue) } ?? .nothing]) }
     }
 
     private mutating func press(_ button: Button, now: Date) {

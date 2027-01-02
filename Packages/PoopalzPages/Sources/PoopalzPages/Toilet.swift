@@ -20,6 +20,9 @@ struct Toilet: Page {
     /// The drop you're saying "me too" to, and those you have.
     private var joining: String?
     private var joined: Set<String> = []
+    /// Which pal's drop each visit was to.
+    private var joins: [String: String] = [:]
+    private var visits = 0
     private var go: Go?
 
     init(items: [FeedItem], me: PersonRef, calendar: Calendar, duos: [Duo] = [], innerBowls: [String: String] = [:]) {
@@ -80,8 +83,8 @@ struct Toilet: Page {
     mutating func hear(_ event: Event, now: Date) -> Job? {
         if event.name == "press" { press(event.id, now: now) }
         if event.name == "returned", event.id == "metoo" { sendToo(event.value["kind"]?.text.flatMap(PooType.init(rawValue:)), now: now) }
-        if event.name == "news", event.id == "loo", let joining = event.value["joining"]?.text {
-            put(event.value["kind"]?.text.flatMap(PooType.init(rawValue:)), joining: joining, now: now)
+        if event.name == "news", event.id == "loo", let drop = event.value["drop"]?.text {
+            put(event.value["kind"]?.text.flatMap(PooType.init(rawValue:)), as: drop, now: now)
         }
         return nil
     }
@@ -99,17 +102,27 @@ struct Toilet: Page {
     private mutating func sendToo(_ kind: PooType?, now: Date) {
         defer { joining = nil }
         guard let kind, let joining else { return }
-        put(kind, joining: joining, now: now)
-        go = .open("loo", given: .fields(["joining": .text(joining), "kind": .text(kind.rawValue), "pals": pals, "name": .text(me.name)]))
+        let drop = visit(joining)
+        put(kind, as: drop, now: now)
+        go = .open("loo", given: .fields(["drop": .text(drop), "kind": .text(kind.rawValue), "pals": pals, "name": .text(me.name)]))
     }
 
-    /// Your "me too" to a pal's drop. A 🚨 that lands becomes what it was, and a false alarm goes.
-    private mutating func put(_ kind: PooType?, joining: String, now: Date) {
-        let id = "\(joining)-too", old = items.firstIndex { $0.id == id }
-        joined.insert(joining)
+    /// Each time in a loo can bring a drop of yours, so each has an id of its own.
+    private mutating func visit(_ item: String) -> String {
+        visits += 1
+        let drop = "\(item)-too-\(visits)"
+        joins[drop] = item
+        return drop
+    }
+
+    /// What you dropped on a visit. A 🚨 that lands becomes what it was, and a false alarm goes.
+    private mutating func put(_ kind: PooType?, as drop: String, now: Date) {
+        guard let item = joins[drop] else { return }
+        joined.insert(item)
+        let old = items.firstIndex { $0.id == drop }
         switch (kind, old) {
         case (let kind?, let old?): items[old].type = kind
-        case (let kind?, nil): items.insert(FeedItem(id: id, from: me, type: kind, at: now, mine: true), at: 0)
+        case (let kind?, nil): items.insert(FeedItem(id: drop, from: me, type: kind, at: now, mine: true), at: 0)
         case (nil, let old?): items.remove(at: old)
         case (nil, nil): break
         }
@@ -117,10 +130,10 @@ struct Toilet: Page {
 
     private var pals: Value { .number(Double(duos.count)) }
 
-    private func bargeIn(on item: FeedItem) -> Go {
+    private mutating func bargeIn(on item: FeedItem) -> Go {
         let host = PlayPerson(seat: 0, poo: item.type != .warning, name: item.from.name, kind: item.type)
         let people = (try? JSONDecoder().decode(Value.self, from: JSONEncoder().encode([host]))) ?? .list([])
-        return .open("loo", given: .fields(["joining": .text(item.id), "pal": .text(item.from.name), "people": people, "pals": pals, "name": .text(me.name)]))
+        return .open("loo", given: .fields(["drop": .text(visit(item.id)), "pal": .text(item.from.name), "people": people, "pals": pals, "name": .text(me.name)]))
     }
 
     mutating func press(_ id: String, now: Date) {

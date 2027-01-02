@@ -58,7 +58,7 @@ import Testing
         toilet.press("d-metoo", now: now)
         _ = toilet.takeGo()
         _ = toilet.hear(Event(id: "metoo", name: "returned", value: .fields(["kind": "spicy"])), now: now)
-        #expect(toilet.takeGo() == .open("loo", given: .fields(["joining": "d", "kind": "spicy", "pals": .number(0), "name": .text(me.name)])))
+        #expect(toilet.takeGo() == .open("loo", given: .fields(["drop": "d-too-1", "kind": "spicy", "pals": .number(0), "name": .text(me.name)])))
         #expect(toilet.items.map(\.type) == [.spicy, .baby] && toilet.items[0].mine)
         #expect(!ids(toilet.page(now: now)).contains("d-metoo"))
     }
@@ -101,8 +101,18 @@ import Testing
         #expect(toilet.items.map(\.type) == [.warning, .warning] && !ids(toilet.page(now: now)).contains("d-metoo"))
         try say("spicy")
         #expect(toilet.items.map(\.type) == [.spicy, .warning])
-        _ = toilet.hear(Event(id: "loo", name: "news", value: .fields(["joining": "d", "kind": .nothing])), now: now)
+        _ = toilet.hear(Event(id: "loo", name: "news", value: .fields(["drop": "d-too-1", "kind": .nothing])), now: now)
         #expect(toilet.items.map(\.id) == ["d"] && !ids(toilet.page(now: now)).contains("d-metoo"))
+    }
+
+    @Test func aSecondVisitIsASecondDrop() {
+        var toilet = holding(FeedItem(id: "d", from: maya, type: .baby, at: now, mine: false, here: true))
+        for kind in ["spicy", "giant"] {
+            toilet.press("d-barge", now: now)
+            guard case .open("loo", let given)? = toilet.takeGo() else { Issue.record("It opened no loo"); return }
+            _ = toilet.hear(Event(id: "loo", name: "news", value: .fields(["drop": given["drop"] ?? .nothing, "kind": .text(kind)])), now: now)
+        }
+        #expect(toilet.items.map(\.type) == [.giant, .spicy, .baby])
     }
 
     @Test func anEmptyToiletSendsYouToTheWheel() {
