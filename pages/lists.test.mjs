@@ -48,3 +48,8 @@ test("each part and job is listed by the name of its file", () => {
   assert.match(android, /"App\.ShareSheet" to ShareSheet,/);
   assert.deepEqual(JSON.parse(readFileSync(join(root, "pages/parts/parts.json"), "utf8")), { "App.ReviewCards": { description: "Cards" }, "App.Wheel": { description: "A wheel" } });
 });
+
+test("project.yml names no Swift file of today's app, because every page that did would edit the same list", () => {
+  const listed = readFileSync(new URL("iphone/project.yml", import.meta.url), "utf8").match(/^\s*- .*Poopalz\/.*\.swift\b/gm) ?? [];
+  assert.deepEqual(listed, [], "Link each of these in pages/iphone/Sources/today instead, as pages/README.md says.");
+});
