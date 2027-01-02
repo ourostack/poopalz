@@ -28,8 +28,8 @@ jobs:
           for i in $(seq 90); do curl -fs http://127.0.0.1:8790/ready && break; sleep 2; done
           cat > up.mjs <<'X'
           import { signUp } from "./scripts/walk-sign-up.mjs";
-          const api = async (m, p, b) => { const r = await fetch("http://127.0.0.1:8791" + p, { method: m, headers: { "content-type": "application/json" }, body: JSON.stringify(b) }); if (!r.ok) throw new Error(p + " " + r.status + " " + await r.text()); return r.status === 204 ? {} : r.json().catch(() => ({})); };
-          await signUp(api, 8790, "Sam"); console.log("Sam is there");
+          const api = async (m, p, b, t) => { const r = await fetch("http://127.0.0.1:8791" + p, { method: m, headers: { "content-type": "application/json", ...(t ? { authorization: "Bearer " + t } : {}) }, body: JSON.stringify(b) }); if (!r.ok) throw new Error(p + " " + r.status + " " + await r.text()); return r.status === 204 ? {} : r.json().catch(() => ({})); };
+          const sam = await signUp(api, 8790, "Sam"), kim = await signUp(api, 8790, "Kim"); console.log(Object.keys(sam), await api("POST", "/v1/pals", { inviteCode: sam.me.inviteCode }, kim.token));
           X
           node up.mjs
           echo "OLD_CODE=$(curl -fs 'http://127.0.0.1:8790/code?to=sam.script@example.com')" >> "$GITHUB_ENV"
