@@ -20,10 +20,17 @@ public struct Brain {
         var link: String?
         /// What changed on the device, in a `device` message.
         var change: String?
+        /// What the device is like as the app starts.
+        var device: Device?
         /// How a job ended. Bytes are places in the packet's list, and only the job says which kind of value this is.
         var result: Result?
         /// What the app does now, in a `life` message.
         var state: String?
+
+        struct Device: Decodable {
+            /// Only said on a phone that folds.
+            var foldedShut: Bool?
+        }
 
         struct Result: Decodable {
             var value: Value?
@@ -66,6 +73,7 @@ public struct Brain {
     private var errandsDone: [String] = []
     /// One that came while somebody's things were being erased, which a new page would have stopped halfway. It opens after.
     private var held: URL?
+    private var isFoldedShut = false
     private var isErasing: Bool { (open.last?.page as? Leaving)?.isErasing == true }
     private var counts = Counts()
     /// Pages are numbered from 1, and 0 is for pals' new times.
@@ -90,6 +98,12 @@ public struct Brain {
         if message.type == "start" {
             (open, working, held, times, framed) = ([], [:], nil, NewTimes(), 0)
             counts.started(now: now)
+            isFoldedShut = message.device?.foldedShut ?? false
+        }
+        let isFolding = message.type == "device" && message.change == "foldedShut"
+        if isFolding {
+            isFoldedShut = message.value == .flag(true)
+            for at in open.indices { open[at].page.isFoldedShut = isFoldedShut }
         }
         if message.type == "life" { if message.state == "foreground" { counts.cameUp(now: now) } else { counts.wentAway(now: now) } }
         // A link's path names the page it opens, whether it started the app or came later. One that is open already stays as
@@ -155,6 +169,7 @@ public struct Brain {
         switch (message.type, message.id) {
         case ("wake", _): tell("due", &written, &bytes, now: now)
         case ("life", _) where message.state == "foreground", ("device", _) where message.change == "network" && message.value == "online": tell("again", &written, &bytes, now: now)
+        case ("device", _) where isFolding: tell("folded", &written, &bytes, now: now)
         case ("errand", let id?): tell("errand", id: id, saying: message.value ?? .nothing, &written, &bytes, now: now)
         default: break
         }
@@ -261,7 +276,8 @@ public struct Brain {
     }
 
     private mutating func page(_ name: String, _ given: Value, _ now: Date) -> Opened? {
-        guard let page = find(name, given, now) else { return nil }
+        guard var page = find(name, given, now) else { return nil }
+        page.isFoldedShut = isFoldedShut
         opened += 1
         return Opened(number: opened, name: name, page: page)
     }
