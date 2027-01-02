@@ -577,7 +577,9 @@ import Testing
         serve(shown(&wheel), &wheel, &phone, server: kimAndLee, feed: feed(item("lee", 5)))
         #expect(try news(wheel) == ["Lee"])
         phone = signedIn("noa")
-        serve(shown(&wheel), &wheel, &phone)
+        let job = shown(&wheel)
+        #expect(try news(wheel) == [])
+        serve(job, &wheel, &phone)
         #expect(try news(wheel) == [])
         // The first one's, late.
         _ = wheel.answer("visits-1", answered(feed(item("lee", 5))), now: now)
@@ -588,8 +590,13 @@ import Testing
         var phone: [String: Value] = [:], wheel = Wheel(given: .nothing, now: now)
         serve(wheel.hear(Event(id: "drop", name: "shown", value: .fields(["visit": "yes"])), now: now), &wheel, &phone)
         #expect(try news(wheel) == ["Felix"])
-        for _ in 0..<2 { serve(try remembers(toldIt(6), &wheel), &wheel, &phone) }
-        #expect(try news(wheel) == [] && phone["poopalz.showTold"] == nil)
+        let told = PooStage.Keeps(memory: Show.Memory(), toldMadeUp: at(6))
+        serve(try remembers(told, &wheel), &wheel, &phone)
+        #expect(try news(wheel) == [])
+        phone = signedIn()
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee, feed: feed(item("kim", 30)))
+        serve(try remembers(told, &wheel), &wheel, &phone)
+        #expect(try news(wheel) == ["Kim"] && phone["poopalz.showTold"] == nil)
     }
 
     private func answered(_ body: String) -> Outcome { .value(.fields(["status": .number(200), "body": .number(0)]), bytes: [Data(body.utf8)]) }

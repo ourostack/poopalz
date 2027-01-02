@@ -76,6 +76,8 @@ public struct PooStage: Sendable {
             var name: String, kind: PooType
             /// In milliseconds since 1970, as the page keeps the newest he has told.
             var at: Double
+            /// For a link to show. It never counts as real news he has told.
+            var isMadeUp: Bool?
         }
 
         var isWriting: Bool { letters != nil }
@@ -95,6 +97,8 @@ public struct PooStage: Sendable {
         var special: String?
         /// When the newest of the `Around.News` he has told was.
         var told: Double?
+        /// The same, of the made-up.
+        var toldMadeUp: Double?
     }
 
     /// What's true of him now, beside how he looks.
@@ -136,7 +140,7 @@ public struct PooStage: Sendable {
     private var special: String?, saidSpecial: String?
     private var toldKeeps: String?
     /// The newest news he has told, and the minute he last worked out how long ago it all was.
-    private var told: Double?, minute = 0.0
+    private var told: Double?, toldMadeUp: Double?, minute = 0.0
 
     /// The question itself is on the page, with its buttons.
     static let question = "Quick question, just down there. No ads. Ever."
@@ -275,9 +279,9 @@ public struct PooStage: Sendable {
     /// else to say first.
     private mutating func takeNews(_ now: Double) -> [Show.Visitor] {
         guard !around.isAsking, !around.isFirst else { return [] }
-        let new = (around.news ?? []).filter { $0.at > told ?? 0 && now - $0.at / 1000 < 86_400 }
-        guard let newest = new.map(\.at).max() else { return [] }
-        told = newest
+        let new = (around.news ?? []).filter { $0.at > ($0.isMadeUp == true ? toldMadeUp : told) ?? 0 && now - $0.at / 1000 < 86_400 }
+        guard let newest = new.max(by: { $0.at < $1.at }) else { return [] }
+        if newest.isMadeUp == true { toldMadeUp = newest.at } else { told = newest.at }
         keep(always: true)
         return new.prefix(3).map {
             let (when, brief) = Self.ago($0.at / 1000, now, calendar)
@@ -325,7 +329,7 @@ public struct PooStage: Sendable {
         kept = show.remembered
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        keeps = (try? encoder.encode(Keeps(memory: show.memory, special: saidSpecial, told: told))).map { String(decoding: $0, as: UTF8.self) }
+        keeps = (try? encoder.encode(Keeps(memory: show.memory, special: saidSpecial, told: told, toldMadeUp: toldMadeUp))).map { String(decoding: $0, as: UTF8.self) }
     }
 }
 

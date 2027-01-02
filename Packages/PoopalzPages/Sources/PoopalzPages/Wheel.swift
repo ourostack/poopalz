@@ -82,7 +82,7 @@ struct Wheel: Page {
             if let kind = PooType.onTheWheel.first(where: { $0.rawValue == event.value["kind"]?.text }) { type = kind }
             idea = Self.idea(event.value["idea"]?.text) ?? idea
             if event.value["first"]?.text == "yes" { isFirst = true }
-            if event.value["visit"]?.text == "yes" { madeUpNews = .init(name: "Felix", kind: .stanky, at: Self.milliseconds(now) - 6 * 60_000) }
+            if event.value["visit"]?.text == "yes" { madeUpNews = .init(name: "Felix", kind: .stanky, at: Self.milliseconds(now) - 6 * 60_000, isMadeUp: true) }
             isComingUp = true
             news.shown()
             return mine.shown()
@@ -102,9 +102,8 @@ struct Wheel: Page {
             guard let text = event.value["what"]?.text, let keeps = try? JSONDecoder().decode(PooStage.Keeps.self, from: Data(text.utf8)) else { break }
             if keeps.memory != memory { memory = keeps.memory; unsaved.insert(.show) }
             if let line = keeps.special, line != special { special = line; unsaved.insert(.special) }
-            if let at = keeps.told {
-                if who == .nobody { if at == madeUpNews?.at { madeUpNews = nil } } else if at > toldAt { toldAt = at; unsaved.insert(.told) }
-            }
+            if let at = keeps.told, at > toldAt { toldAt = at; unsaved.insert(.told) }
+            if keeps.toldMadeUp == madeUpNews?.at { madeUpNews = nil }
             return keep()
         case ("send", "drop-wheel"), ("press", "drop-brewing"):
             guard back.map({ now.timeIntervalSince($0) > 0.8 }) ?? true else { break }
@@ -336,9 +335,10 @@ struct Wheel: Page {
                                memory: haveRead.contains(.show) ? memory : nil, special: special, isReading: isReading, news: hasNews)
     }
 
-    /// Nobody, until what he has told is known, or he'd tell it again.
+    /// Nobody, until it's known who is here and what he has told, or he'd tell somebody else's or tell it again.
     private var hasNews: [PooStage.Around.News]? {
-        if who == .nobody { return mine.isReading ? nil : madeUpNews.map { [$0] } }
+        guard !mine.isReading else { return nil }
+        if who == .nobody { return madeUpNews.map { [$0] } }
         guard haveRead.contains(.told) else { return nil }
         let new = news.latest.map { PooStage.Around.News(name: short($0.from.name), kind: $0.type, at: Self.milliseconds($0.at)) }.filter { $0.at > toldAt }
         return new.isEmpty ? nil : Array(new.prefix(3))

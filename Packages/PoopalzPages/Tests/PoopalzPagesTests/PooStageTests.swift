@@ -152,6 +152,15 @@ import Testing
         #expect(!said("Felix", in: watch(&stage, start + 1000, start + 1040)))
     }
 
+    @Test func aMadeUpVisitHidesNobodyReal() throws {
+        var stage = settled(), felix = been("Felix", 6)
+        felix.isMadeUp = true
+        stage.hear(.show(sam(.init(news: [felix]))), now: start + 20)
+        #expect(try keeps(stage).told == nil && keeps(stage).toldMadeUp == felix.at)
+        stage.hear(.show(sam(.init(news: [been("Kim", 30)]))), now: start + 60)
+        #expect(try keeps(stage).told == been("Kim", 30).at)
+    }
+
     @Test func newsWaitsForTheQuestionAndForSomebodyNew() {
         for busy in [PooStage.Around(isAsking: true, news: [been("Felix", 6)]), .init(isFirst: true, news: [been("Felix", 6)])] {
             var stage = PooStage()
