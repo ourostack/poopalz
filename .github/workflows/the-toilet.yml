@@ -4,7 +4,8 @@ name: Pages drawn natively
 #
 # The branch rules require the rules, the web and Android, so a page can't merge before it has been pressed there. They skip
 # themselves on a pull request that changes nothing they read, which counts as passed. iPhone isn't required: a Mac can take
-# an hour or more to come free. When it keeps failing on main, auto-revert.yml opens an issue.
+# an hour or more to come free. So main presses it, and a pull request does too when it doesn't merge itself. When it keeps
+# failing on main, auto-revert.yml opens an issue.
 on:
   pull_request:
   push:
@@ -64,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pages/swift.sh
-      - run: node --test pages/lists.test.mjs pages/iphone/part.test.mjs
+      - run: node --test pages/lists.test.mjs pages/iphone/part.test.mjs pages/iphone/before-merge.test.mjs
       - run: swift test --build-system native --package-path Packages/PoopalzPages
       - run: swift test --build-system native --package-path Packages/PoopalzLog
       - run: node --test pages/android/part.test.mjs
@@ -240,26 +241,60 @@ jobs:
       - if: needs.android-part.result == 'success'
         run: pages/look.sh seen android
 
-  # The presses are dealt out over several Macs (pages/iphone/part.mjs), and the job after this puts them together.
+  # The presses are dealt out over several Macs (pages/iphone/part.mjs), and the last job puts them together.
   iphone-part:
     name: Press on iPhone
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.pages != 'no' }}
     # Pushes to main come faster than the Macs do, so they take turns, each with all its parts. The one whose turn it is finishes,
     # then the newest goes. GitHub cancels this for those in between: the newest has their changes too.
     concurrency:
-      group: the-toilet-iphone-${{ github.event.pull_request.number || github.ref }}
+      group: the-toilet-iphone-${{ github.ref }}
     uses: ./.github/workflows/press-on-iphone.yml
     with:
       # Any number of parts presses everything, so this still does when the first job went wrong.
       parts: ${{ needs.changes.outputs.iphone-parts || '[1,2,3,4,5,6,7,8]' }}
-      mac: ${{ github.ref == 'refs/heads/main' && 'macos-26' || needs.changes.outputs.mac-line || 'macos-latest' }}
+      mac: macos-26
+
+  # A pull request that merges itself is in before the iPhone has answered: of 66 runs on 2 January 2027, 3 got a whole answer. They
+  # had asked for 531 Macs, in the line where other pull requests wait for the checks they need (#579).
+  # To have the iPhone pressed first, hold the merge with gh ouro-pr wait. After this job has said no, run it again too.
+  iphone-before-merge:
+    name: Press on iPhone before the merge?
+    needs: [changes, rules, web, android]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.pages != 'no' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { pull-requests: read }
+    outputs:
+      press: ${{ steps.ask.outputs.press }}
+    steps:
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.number }}
+        run: |
+          # Only a clear yes skips them. If this can't tell, they run.
+          merges=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL" --jq '.merged or .auto_merge != null') || merges=unknown
+          if [ "$merges" = true ]; then
+            echo "press=no" >> "$GITHUB_OUTPUT"
+            echo "This pull request merges itself, so the iPhone is pressed on main. To have it pressed first, run \`gh ouro-pr wait\` on the pull request and then this job again." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  iphone-part-before-merge:
+    name: Press on iPhone
+    needs: [changes, iphone-before-merge]
+    if: ${{ !cancelled() && needs.iphone-before-merge.result != 'skipped' && needs.iphone-before-merge.outputs.press != 'no' }}
+    uses: ./.github/workflows/press-on-iphone.yml
+    with:
+      parts: ${{ needs.changes.outputs.iphone-parts || '[1,2,3,4,5,6,7,8]' }}
+      mac: ${{ needs.changes.outputs.mac-line || 'macos-latest' }}
 
   iphone:
     name: Shared pages (iPhone)
-    needs: [changes, iphone-part]
-    # On main, a part is cancelled when a newer push takes its place, and that push has the answer.
-    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' && (github.event_name == 'pull_request' || needs.iphone-part.result != 'cancelled') }}
+    needs: [iphone-part, iphone-part-before-merge]
+    # One of the two ran, or neither. On main, a part is cancelled when a newer push takes its place, and that push has the answer.
+    if: ${{ !cancelled() && (needs.iphone-part-before-merge.result != 'skipped' || !contains(fromJSON('["skipped", "cancelled"]'), needs.iphone-part.result)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -278,5 +313,5 @@ jobs:
           path: pages/iphone/pictures
           retention-days: 14
       - name: Did every part pass?
-        run: test "${{ needs.iphone-part.result }}" = success
+        run: test "${{ github.event_name == 'pull_request' && needs.iphone-part-before-merge.result || needs.iphone-part.result }}" = success
       - run: pages/look.sh seen iphone
