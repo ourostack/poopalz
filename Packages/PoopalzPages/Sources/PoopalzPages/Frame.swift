@@ -73,6 +73,8 @@ struct Frame: Page {
     private var go: Go?
     /// The tab that's showing has come up and hasn't heard `shown`. `Brain` then has the frame hear it.
     private(set) var isUntold = false
+    /// First run is behind whoever is here, and its question too.
+    var isPastFirstRun: Bool { offer == .ended || offer == .gone }
     private enum Offer {
         /// The phone hasn't said whether it still waits for an answer, and if not, who is signed in and whether they've been through
         /// first run.

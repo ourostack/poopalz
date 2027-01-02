@@ -95,11 +95,13 @@ struct FakeHost {
             if (input["url"] as? String)?.hasSuffix("/v1/events") == true, let body = input["body"] as? Int {
                 counted.append(try #require(JSONDecoder().decode([String: String].self, from: reply.bytes[body])["name"]))
             }
+            // Answering this one may bring others, but the first that waits for the test stays the one.
+            let first = job
+            defer { job = first ?? job }
             let said = try phoneAnswers ? keeps(kind, input, reply.bytes) ?? phoneSays(kind, input).map { ($0, []) } : nil
             if let said {
-                let waiting = job, focus = focus, say = last["say"]
+                let focus = focus, say = last["say"]
                 try tell(["type": "answer", "id": id, "result": said.result], bytes: said.bytes)
-                if job == nil { job = waiting }
                 last["focus"] = last["focus"] ?? focus
                 last["say"] = last["say"] ?? say
             } else if job == nil {

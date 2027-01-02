@@ -7,6 +7,7 @@ import Testing
 struct FakePhone {
     var settings: [String: Value] = [:]
     var files: [String: Data] = [:]
+    var keys: [String: Data] = [:]
     /// What each setting or file answers instead, such as `locked`. `write gut-log.json` is only for saves.
     var refuses: [String: String] = [:]
     private(set) var asked: [String] = []
@@ -36,6 +37,7 @@ struct FakePhone {
         case "setting-read": return settings[name].map { .value($0, bytes: []) } ?? .failed("missing")
         case "setting-write": settings[name] = input["value"]
         case "setting-delete": if settings.removeValue(forKey: name) == nil { return .failed("missing") }
+        case "key-read": return keys[name].map { .value(.number(0), bytes: [$0]) } ?? .failed("missing")
         case "file-read": return files[name].map { .value(.number(0), bytes: [$0]) } ?? .failed("missing")
         case "file-write": files[name] = bytes[0]
         case "file-delete": if files.removeValue(forKey: name) == nil { return .failed("missing") }

@@ -34,6 +34,7 @@ struct HowItWent: Page {
     private var asksClock = true, isMoved = false
     private var focus: String?
     private var say: String?
+    private var news: Value?
     private var go: Go?
 
     /// The poo it's about. Nil while there's none to show, or when it's gone from the log.
@@ -173,7 +174,10 @@ struct HowItWent: Page {
                 if let entry { when.answer(id, outcome, at: entry.at, now: now) }
                 return nil
             }
-            return yours.answer(id, outcome) ?? next(now: now)
+            let more = yours.answer(id, outcome)
+            // Said with the save and not after it, as the page may have closed by then. The phone does one job on a file at a time, so whoever reads the log next has it.
+            if owed.contains(.time), case .ask("file-write", _, _)? = more?.work { news = .fields([NewTimes.news: .text(self.id.uuidString)]) }
+            return more ?? next(now: now)
         }
     }
 
@@ -229,6 +233,11 @@ struct HowItWent: Page {
     mutating func takeSay() -> String? {
         defer { say = nil }
         return say ?? when.takeSay()
+    }
+
+    mutating func takeNews() -> Value? {
+        defer { news = nil }
+        return news
     }
 
     mutating func takeGo() -> Go? {
