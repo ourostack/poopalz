@@ -19,7 +19,7 @@ packages:
     path: ../../Packages/PoopalzPages
   OuroUIApple:
     url: https://github.com/ourostack/ouro-ui-apple
-    revision: e47691c8c7956f17e99b582eda8bcf59ce519bd4 # main, which draws Screen.Page, until a release has it
+    revision: e47691c8c7956f17e99b582eda8bcf59ce519bd4 # main, which draws Screen.Page and says when an iPhone Duo is folded shut, until a release has it
 targets:
   Pages:
     type: application

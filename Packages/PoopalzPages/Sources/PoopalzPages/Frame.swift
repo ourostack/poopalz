@@ -81,6 +81,7 @@ struct Frame: Page {
         case ended
         case gone
     }
+    var isFoldedShut = false { didSet { for tab in Array(pages.keys) { pages[tab]?.isFoldedShut = isFoldedShut } } }
     private var offer: Offer
     /// The phone had none, so there's nothing for it to forget.
     private var hadNoOffer = false
@@ -102,6 +103,7 @@ struct Frame: Page {
 
     private mutating func open(_ tab: Tab, given: Value = .nothing, now: Date) {
         pages[tab] = find(tab.page, given, now)
+        pages[tab]?.isFoldedShut = isFoldedShut
         numbers[tab, default: 0] += 1
     }
 
