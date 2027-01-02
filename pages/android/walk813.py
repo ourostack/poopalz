@@ -64,6 +64,8 @@ for _ in range(40):
 field = find(None, cls="EditText", wait=10, must=False)
 if field is not None: tap(field)
 sh(f"input text {code}")
+no = find("Not now", wait=40, must=False)
+if no is not None: time.sleep(1.5); tap(no)
 title = find("To .*|No pals yet.*", wait=60); picture("drop"); say(f"signed in, on Drop: {title.get('text')}")
 send = find("Send|Log it", wait=5, must=False)
 if send is not None: tap(send); time.sleep(10); picture("after-send"); print(words(nodes()))
