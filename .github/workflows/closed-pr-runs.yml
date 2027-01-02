@@ -15,4 +15,5 @@ jobs:
     with:
       # Its two-phone walk starts once the required checks have passed, which is when most pull requests merge. It runs on
       # pull requests and nowhere else by itself, so no run on main would find what it finds.
-      keep: ci.yml
+      # two-phones.yml is for walks that started on their own before ci.yml called them; it can go from 4 January 2027.
+      keep: ci.yml,two-phones.yml

@@ -29,6 +29,7 @@ jobs:
   # A pull request that changes neither the app, the API nor a check takes no Mac. If this fails, the walk runs.
   ask:
     name: Does it change what the walk checks?
+    if: ${{ !cancelled() }} # ci.yml's checks before it may have been left out, and that must not skip this.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { contents: read, issues: read, pull-requests: read }
