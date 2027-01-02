@@ -132,6 +132,55 @@ import Testing
         #expect(watch(&stage, start + 1000, start + 1003).contains(PooStage.question))
     }
 
+    // MARK: Pals who have been
+
+    private func been(_ name: String, _ minutes: Double) -> PooStage.Around.News { .init(name: name, kind: .stanky, at: (start - minutes * 60) * 1000) }
+
+    private func said(_ name: String, in heard: [String]) -> Bool { heard.contains { $0.contains(name) } }
+
+    @Test func heTellsEachVisitOnce() throws {
+        var stage = settled()
+        // A day old isn't news.
+        let news = [been("Felix", 6), been("Maya", 24 * 60)]
+        stage.hear(.show(sam(.init(news: news))), now: start + 20)
+        #expect(try keeps(stage).told == news[0].at)
+        let heard = watch(&stage, start + 20, start + 60)
+        #expect(said("Felix", in: heard) && !said("Maya", in: heard))
+        // The page hasn't caught up yet, and he comes in again.
+        stage.hear(.gone, now: start + 60)
+        stage.hear(.show(sam(.init(news: news))), now: start + 1000)
+        #expect(!said("Felix", in: watch(&stage, start + 1000, start + 1040)))
+    }
+
+    @Test func aMadeUpVisitHidesNobodyReal() throws {
+        var stage = settled(), felix = been("Felix", 6)
+        felix.isMadeUp = true
+        stage.hear(.show(sam(.init(news: [felix]))), now: start + 20)
+        #expect(try keeps(stage).told == nil && keeps(stage).toldMadeUp == felix.at)
+        stage.hear(.show(sam(.init(news: [been("Kim", 30)]))), now: start + 60)
+        #expect(try keeps(stage).told == been("Kim", 30).at)
+    }
+
+    @Test func newsWaitsForTheQuestionAndForSomebodyNew() {
+        for busy in [PooStage.Around(isAsking: true, news: [been("Felix", 6)]), .init(isFirst: true, news: [been("Felix", 6)])] {
+            var stage = PooStage()
+            stage.hear(.show(sam(busy)), now: start)
+            #expect(!said("Felix", in: watch(&stage, start, start + 30)))
+            stage.hear(.show(sam(.init(news: busy.news))), now: start + 30)
+            #expect(said("Felix", in: watch(&stage, start + 30, start + 70)))
+        }
+    }
+
+    /// What's written in the window while a pal is there keeps up with the clock.
+    @Test func howLongAgoKeepsUp() {
+        var stage = PooStage(), words: Set<String> = []
+        stage.hear(.show(sam(.init(news: [been("Felix", 6), been("Maya", 7), been("Lee", 8)]))), now: start + 30)
+        for now in stride(from: start + 30, to: start + 150, by: 0.5) {
+            for case .text(let text) in stage.frame(now: now, points: 1)?.items ?? [] { words.insert(text.text) }
+        }
+        #expect(words.contains { $0.contains("6m ago") } && words.contains { $0.contains("9m ago") }, "\(words)")
+    }
+
     // MARK: What he remembers
 
     private func keeps(_ stage: PooStage) throws -> PooStage.Keeps { try JSONDecoder().decode(PooStage.Keeps.self, from: Data(#require(stage.keeps).utf8)) }

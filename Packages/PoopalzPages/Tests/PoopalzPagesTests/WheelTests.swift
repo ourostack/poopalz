@@ -537,6 +537,68 @@ import Testing
         #expect(said("drop-line", wheel)?.contains("Sam") == true)
     }
 
+    // MARK: Pals who have been
+
+    private func feed(_ items: String...) -> String { #"{"items":[\#(items.joined(separator: ","))],"nextBefore":null}"# }
+    /// As our server sends it, `minutes` ago.
+    private func item(_ who: String, _ minutes: Double, kind: String = "stanky", mine: Bool = false) -> String {
+        #"{"id":"\#(who)-\#(minutes)","from":{"id":"\#(who)","name":"\#(who.capitalized)"},"type":"\#(kind)","at":"\#(ISO8601Format.string(now.addingTimeInterval(-minutes * 60)))","mine":\#(mine),"reactions":[]}"#
+    }
+    private func at(_ minutes: Double) -> Double { ((now.timeIntervalSince1970 - minutes * 60) * 1000).rounded() }
+    private func news(_ wheel: Wheel) throws -> [String] { try (around(wheel).news ?? []).map(\.name) }
+    private func toldIt(_ minutes: Double) -> PooStage.Keeps { .init(memory: Show.Memory(), told: at(minutes)) }
+
+    @Test func heHearsOfEachPalOnceEver() throws {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        phone["poopalz.showTold"] = .fields(["$date": .number(at(60))])
+        let feed = feed(item("riley", 1, mine: true), item("kim", 30), item("lee", 5), item("kim", 10), item("ana", 60), item("bo", 3, kind: "warning"))
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee, feed: feed)
+        #expect(try around(wheel).news == [.init(name: "Lee", kind: .stanky, at: at(5)), .init(name: "Kim", kind: .stanky, at: at(10))])
+        serve(try remembers(toldIt(5), &wheel), &wheel, &phone)
+        #expect(try news(wheel) == [] && phone["poopalz.showTold"] == .fields(["$date": .number(at(5))]))
+        #expect(try remembers(toldIt(5), &wheel) == nil)
+        var next = Wheel(given: .nothing, now: now)
+        serve(shown(&next), &next, &phone, server: kimAndLee, feed: feed)
+        #expect(try news(next) == [])
+    }
+
+    @Test func nobodyVisitsUntilWhatHeHasToldIsKnown() throws {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        phone["poopalz.showTold"] = .fields(["$date": .number(at(7))])
+        let before = phone, feed = feed(item("lee", 5), item("kim", 10))
+        serve(shown(&wheel), &wheel, &phone, locked: "poopalz.showTold", server: kimAndLee, feed: feed)
+        #expect(try news(wheel) == [] && phone == before)
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee, feed: feed)
+        #expect(try news(wheel) == ["Lee"])
+    }
+
+    @Test func nobodyHearsOfAnotherPersonsPals() throws {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee, feed: feed(item("lee", 5)))
+        #expect(try news(wheel) == ["Lee"])
+        phone = signedIn("noa")
+        let job = shown(&wheel)
+        #expect(try news(wheel) == [])
+        serve(job, &wheel, &phone)
+        #expect(try news(wheel) == [])
+        // The first one's, late.
+        _ = wheel.answer("visits-1", answered(feed(item("lee", 5))), now: now)
+        #expect(try news(wheel) == [])
+    }
+
+    @Test func aLinkBringsAMadeUpPalOnceAndSavesNothing() throws {
+        var phone: [String: Value] = [:], wheel = Wheel(given: .nothing, now: now)
+        serve(wheel.hear(Event(id: "drop", name: "shown", value: .fields(["visit": "yes"])), now: now), &wheel, &phone)
+        #expect(try news(wheel) == ["Felix"])
+        let told = PooStage.Keeps(memory: Show.Memory(), toldMadeUp: at(6))
+        serve(try remembers(told, &wheel), &wheel, &phone)
+        #expect(try news(wheel) == [])
+        phone = signedIn()
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee, feed: feed(item("kim", 30)))
+        serve(try remembers(told, &wheel), &wheel, &phone)
+        #expect(try news(wheel) == ["Kim"] && phone["poopalz.showTold"] == nil)
+    }
+
     private func answered(_ body: String) -> Outcome { .value(.fields(["status": .number(200), "body": .number(0)]), bytes: [Data(body.utf8)]) }
 
     /// Sends one and comes back from its loo.
@@ -553,13 +615,14 @@ import Testing
     /// Does what the page asks for, and whatever it asks for next, as a phone that keeps settings would.
     /// With no `server`, there's no signal. One that `holds` its answer back returns the job.
     @discardableResult
-    private func serve(_ job: Job?, _ wheel: inout Wheel, _ phone: inout [String: Value], locked: String? = nil, server: String? = nil, holds: Bool = false) -> Job? {
+    private func serve(_ job: Job?, _ wheel: inout Wheel, _ phone: inout [String: Value], locked: String? = nil, server: String? = nil, feed: String? = nil, holds: Bool = false) -> Job? {
         var next = job
         while let job = next {
             if case .ask("request", let input, _) = job.work {
                 if holds { return job }
-                #expect(input["url"] == "https://api.poopalz.com/v1/pals" && input["headers"]?["authorization"] == "Bearer t0ken")
-                next = wheel.answer(job.id, server.map(answered) ?? .failed("offline"), now: now)
+                let isFeed = input["url"] == "https://api.poopalz.com/v1/feed?limit=30"
+                #expect((isFeed || input["url"] == "https://api.poopalz.com/v1/pals") && input["headers"]?["authorization"] == "Bearer t0ken")
+                next = wheel.answer(job.id, (isFeed ? feed : server).map(answered) ?? .failed("offline"), now: now)
                 continue
             }
             if case .ask("key-read", let input, _) = job.work, let token = phone[input["key"]?.text ?? ""]?.text {
