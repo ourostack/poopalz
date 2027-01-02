@@ -1,0 +1,88 @@
+name: Press the shared pages on iPhone
+
+# the-toilet.yml calls this. It's a file of its own so that all its parts take one turn on main: with a turn for each part, pushes
+# would cancel each other's, and none would have them all.
+on:
+  workflow_call:
+    inputs:
+      parts: { type: string, required: true, description: "The parts there are, as a list: [1,2,3]" }
+      mac: { type: string, required: true, description: The kind of Mac }
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    name: Part ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.parts) }}
+    runs-on: ${{ inputs.mac }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/select-xcode
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      # The Macs come free minutes or hours apart, so a later one takes what an earlier one built. Only from the very same files,
+      # so it looks before anything here adds to them.
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: pages/iphone/build/made/Build/Products
+          key: iphone-pages-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('Packages/**', 'pages/**', 'Poopalz/**', '.github/actions/select-xcode/**', '.github/workflows/press-on-iphone.yml') }}
+      - name: Start an iPhone, so it sets itself up while the app builds
+        run: |
+          set -euo pipefail
+          # Nothing here searches the Mac, and its indexing takes the processor from the phone.
+          sudo -n mdutil -a -i off > /dev/null || true
+          # Ouro UI's script makes a new iPhone without the jobs of its first day, such as indexing and widgets: they overload
+          # the runner's 3 cores (ouro-ui-apple#560). It writes the phone's UDID to $GITHUB_ENV.
+          OURO_SIM_DEVICE="$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .name')"
+          export OURO_SIM_DEVICE
+          echo "OURO_SIM_DEVICE=$OURO_SIM_DEVICE" >> "$GITHUB_ENV"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/ci-simulator.py" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/main/scripts/ci-simulator.py
+          python3 -I "$RUNNER_TEMP/ci-simulator.py" start pages --no-first-boot-jobs
+      - name: Lock and open the log, and let today's app open it
+        if: matrix.part == 1
+        run: swift test --package-path Packages/PoopalzLog
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
+          bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
+      - name: Build the app and its presses
+        if: steps.built.outputs.cache-hit != 'true'
+        run: pages/iphone/press.sh build
+      - uses: actions/cache/save@v4
+        if: steps.built.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: pages/iphone/build/made/Build/Products
+          key: ${{ steps.built.outputs.cache-primary-key }}
+      - name: Wait for the iPhone
+        timeout-minutes: 24
+        run: python3 -I "$RUNNER_TEMP/ci-simulator.py" wait pages 300 --no-first-boot-jobs
+      - name: Press this part's pages
+        env:
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: pages/iphone/press.sh press
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-part-${{ matrix.part }}
+          path: pages/iphone/pictures
+          if-no-files-found: error
+          retention-days: 14 # as long as the parts can be run again
+      # What was on the screen when a press failed, in words and as a film.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: iphone-failed-${{ matrix.part }}
+          path: |
+            pages/iphone/build/*Tests-*/*.txt
+            pages/iphone/build/*Tests-*/*.mp4
+          if-no-files-found: ignore
+          retention-days: 14

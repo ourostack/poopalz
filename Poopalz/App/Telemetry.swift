@@ -5,15 +5,14 @@ import OuroHX
 import PoopalzCore
 
 /// What Poopalz tells us about itself: a few counts, and where the app stopped when it crashed or hung. Our server passes some of
-/// the counts on to PostHog as each day's totals, only once somebody here has been told so (`told`).
+/// the counts on to PostHog as each day's totals.
 /// Neither says who you are or anything about your gut. Off means nothing is kept or sent.
 @MainActor @Observable
 final class Telemetry {
-    private static let offKey = "poopalz.telemetryOff"
+    private static let offKey = "poopalz.countingOff"
     private static let comingBackKey = "poopalz.comingBack"
     private static let unsentKey = "poopalz.unsentCounts"
     private static let onceADayKey = "poopalz.countedOn"
-    private static let toldKey = "poopalz.toldAboutPostHog"
 
     var isOn: Bool {
         didSet {
@@ -23,15 +22,6 @@ final class Telemetry {
         }
     }
 
-    /// Whether whoever is here knows that PostHog adds our totals up. Until then this phone's counts stay out of them.
-    private(set) var told: Bool { didSet { defaults.set(told, forKey: Self.toldKey) } }
-
-    /// They answered the card, or made their account with the privacy page in front of them.
-    func wasTold() { told = true }
-
-    /// Somebody else may be next.
-    func forgetTold() { told = false }
-
     private let api: any PoopalzService
     private let defaults: UserDefaults
     @ObservationIgnored private var reporter: DiagnosticsReporter!
@@ -40,7 +30,6 @@ final class Telemetry {
         self.api = api
         self.defaults = defaults
         isOn = !defaults.bool(forKey: Self.offKey)
-        told = defaults.bool(forKey: Self.toldKey)
         reporter = DiagnosticsReporter(
             queue: DiagnosticsQueue(fileURL: folder.appendingPathComponent("diagnostics.json")),
             environment: AppConfig.apnsEnvironment,
@@ -80,7 +69,7 @@ final class Telemetry {
         guard isOn, countedOn[event.rawValue] != day else { return }
         countedOn[event.rawValue] = day
         Task {
-            do { try await api.count(event, build: "0", told: told) } catch { countedOn[event.rawValue] = nil }
+            do { try await api.count(event, build: "0") } catch { countedOn[event.rawValue] = nil }
         }
     }
 
@@ -90,8 +79,7 @@ final class Telemetry {
     }
 
     private func tell(_ event: ProductEvent) {
-        let told = told
-        Task { try? await api.count(event, build: "0", told: told) }
+        Task { try? await api.count(event, build: "0") }
     }
 
     func sendKept() { tellUnsent() }
@@ -102,7 +90,7 @@ final class Telemetry {
     }
     @ObservationIgnored private var isTelling = false
 
-    /// One at a time, and each stays until the server has answered. None of what waits here is for PostHog, so it never says `told`.
+    /// One at a time, and each stays until the server has answered.
     private func tellUnsent() {
         guard isOn, !isTelling, !unsent.isEmpty else { return }
         isTelling = true
@@ -110,7 +98,7 @@ final class Telemetry {
         Task {
             defer { isTelling = false }
             while isOn, let name = unsent.first {
-                do { try await api.count(ProductEvent(rawValue: name), build: name.hasPrefix("try.") || name.hasPrefix("did.") ? "0" : build, told: false) }
+                do { try await api.count(ProductEvent(rawValue: name), build: name.hasPrefix("try.") || name.hasPrefix("did.") ? "0" : build) }
                 catch PoopalzServiceError.unreachable { return }
                 catch PoopalzServiceError.api(let status, _, _) where status == 429 || status >= 500 { return }
                 catch {}
