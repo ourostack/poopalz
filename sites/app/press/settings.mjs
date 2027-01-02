@@ -1,10 +1,11 @@
+import { turnOffReports } from "./crash.mjs";
+
 export default async function ({ page, see, picture }) {
   const press = (name) => page.getByRole("button", { name, exact: true }).click();
   await page.goto("/settings");
   await see("Your log, your business");
   await picture();
-  await press("Turn off reports");
-  await page.getByRole("button", { name: "Turn on reports" }).waitFor();
+  await turnOffReports(page);
   await page.reload();
   await page.getByRole("button", { name: "Turn on reports" }).waitFor();
   await press("Turn off backup");
