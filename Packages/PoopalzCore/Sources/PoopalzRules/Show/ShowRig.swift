@@ -4,6 +4,8 @@ import Darwin
 import Android
 #elseif canImport(Glibc)
 import Glibc
+#elseif canImport(WASILibc)
+import WASILibc
 #endif
 
 /// Ari and Oren's pal as a puppet: their shapes, cut at the joints. The same rig as brand/rig/rig.js, in the measure of their

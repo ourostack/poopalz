@@ -1,5 +1,5 @@
 import Testing
-@testable import PoopalzCore
+@testable import PoopalzRules
 
 /// Turned slowly, spun fast, stopped or turned back halfway, nothing on the little stage jumps from one frame to the next.
 struct ShowMovesTests {

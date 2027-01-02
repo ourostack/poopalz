@@ -203,7 +203,8 @@ struct PoopingAsk: Page {
         let way = dropDown == .shows && works
             ? [button("pooping-done", "It’s on, let’s go", "solid", size: "lg")]
             : [button("pooping-not-now", "Not now", "plain"), words("later", "It’s in Me, under Settings, for later.")]
-        return [heading("title", title, level: 1)] + cards + way
+        let pal = Node("App.Pal", "pooping-pal", ["pose": dropDown == .shows && ran ? "cheer" : "point", "size": "sm", "givesWay": true])
+        return [pal, heading("title", title, level: 1)] + cards + way
     }
 
     // MARK: Its cards
