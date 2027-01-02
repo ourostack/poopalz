@@ -40,6 +40,22 @@ import Testing
         #expect(try phone.waiting(mine).isEmpty && !phone.words.contains { $0.contains("waiting") })
     }
 
+    /// Shut, the page asks the phone's clock about the newest drop. That answer isn't the one the sending waits for.
+    @Test func shuttingADuoWhileOneIsOnItsWayLosesNothing() throws {
+        var phone = try Phone()
+        phone.hasSignal = false
+        try phone.press("drop-wheel", "send")
+        try phone.press("back")
+        phone.now += 60_000
+        (phone.hasSignal, phone.isSlow) = (true, true)
+        phone.feed = #"{"items":[{"id":"k1","type":"stanky","at":"2027-01-15T08:00:30.000Z","from":{"id":"kim","name":"Kim"},"mine":false,"reactions":[]}],"nextBefore":null}"#
+        try phone.tell(["type": "device", "change": "network", "value": "online"])
+        try #require(phone.sent.count == 1)
+        try phone.tell(["type": "device", "change": "foldedShut", "value": true])
+        try phone.end(Phone.took(2))
+        #expect(try phone.sent.count == 1 && phone.waiting(mine).isEmpty)
+    }
+
     @Test func itGoesWhenTheAppOpensNextOlderOnesFirst() throws {
         var phone = try Phone()
         phone.hasSignal = false
@@ -337,6 +353,7 @@ private struct Phone {
     /// Comes once, while what waits is being read.
     var beforeRead: ((inout Phone) throws -> Void)?
     private(set) var deleted: [String] = []
+    var feed = #"{"items":[]}"#
     private(set) var sent: [[String: Value]] = [], handed: [Value] = [], savedAtSend: [[String]] = []
     private(set) var say: String?, wakeAt: Int?, errandsDone: [String] = [], words: [String] = []
     private var brain = Brain(), slow: String?, unanswered: [(job: [String: Any], bytes: [Data])] = []
@@ -441,7 +458,7 @@ private struct Phone {
                 savedAtSend.append(try (waiting("outbox-riley.json")).map(\.id))
                 if isSlow { slow = id; return }
             }
-            let answer: Answer? = !hasSignal ? nil : isPals ? (200, #"{"pals":[{"id":"kim","name":"Kim"},{"id":"lee","name":"Lee"}]}"#) : isFeed ? (200, #"{"items":[]}"#) : isWhether ? (200, #"{"exists":true}"#) : answers.isEmpty ? nil : answers.removeFirst()
+            let answer: Answer? = !hasSignal ? nil : isPals ? (200, #"{"pals":[{"id":"kim","name":"Kim"},{"id":"lee","name":"Lee"}]}"#) : isFeed ? (200, feed) : isWhether ? (200, #"{"exists":true}"#) : answers.isEmpty ? nil : answers.removeFirst()
             (result, bytes) = (Self.result(answer), [Data((answer?.body ?? "").utf8)])
         default: result = ["ok": false, "error": "unsupported"]
         }

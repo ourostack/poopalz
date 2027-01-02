@@ -232,6 +232,20 @@ struct FrameTests {
         #expect(frame.hear(press("frame-pals"), now: now) == nil)
     }
 
+    @Test func everyPageKnowsWhenADuoIsFoldedShut() throws {
+        func start(_ device: String) -> String { #"{"type":"start","now":0,"link":"poopalz-pages://open/drop"\#(device)}"# }
+        func folds(_ value: String) -> String { #"{"type":"device","now":0,"change":"foldedShut","value":\#(value)}"# }
+        var app = App()
+        #expect(try app.tell(start(#","device":{"foldedShut":true}"#)) == "drop: shown-shut")
+        // A tab opened later knows it too.
+        #expect(try app.press("frame-feed") == "toilet: shown-shut")
+        #expect(try app.tell(folds("false")) == "toilet: shown-shut folded")
+        #expect(try app.press("frame-drop") == "drop: shown-shut folded shown")
+        #expect(try app.tell(folds("true")) == "drop: shown-shut folded shown folded-shut")
+        // No other device says so, and the last start's answer is gone.
+        for device in ["", #","device":{}"#, #","device":{"foldedShut":false}"#] { #expect(try app.tell(start(device)) == "drop: shown") }
+    }
+
     /// The whole app, with a `Spy` for every page but the frame. Each message answers with what the tab that's showing has
     /// heard, or nil when another page shows. Nothing is kept here, as on the web.
     private struct App {
@@ -272,9 +286,10 @@ struct FrameTests {
         var given: String
         var heard: [String] = []
         var go: Go?
+        var isFoldedShut = false
 
         mutating func hear(_ event: Event, now: Date) -> Job? {
-            heard.append(event.name == "press" ? event.id : event.name + (event.value["kind"]?.text.map { "+\($0)" } ?? ""))
+            heard.append(event.name == "press" ? event.id : event.name + (event.value["kind"]?.text.map { "+\($0)" } ?? "") + (isFoldedShut ? "-shut" : ""))
             switch event.id {
             case "open": go = .open("how")
             case "open-to-feed": go = .open("to-feed")

@@ -15,6 +15,10 @@ struct Wheel: Page {
     /// Who is signed in, in place of the made-up ones.
     private var mine = YouAndPals()
     private var news = PalNews()
+    private var clock = DeviceClock()
+    var isFoldedShut = false
+    /// The top of the made-up Toilet.
+    private var madeUpNewest: FeedItem?
     /// A made-up pal who has just been, for a link to show.
     private var madeUpNews: PooStage.Around.News?
     /// The page has come up, and what it does then waits for who you are.
@@ -73,6 +77,7 @@ struct Wheel: Page {
     /// Made-up pals, until somebody signs in.
     init(given: Value, now: Date) {
         self.init(name: "Sam", pals: [PersonRef(id: "felix", name: "Felix"), PersonRef(id: "maya", name: "Maya")])
+        madeUpNewest = Toilet.madeUp(now: now).items.first
     }
 
     // MARK: What happens
@@ -115,7 +120,10 @@ struct Wheel: Page {
         case ("change", "drop-own"): if let text = event.text, let edit = event.edit { _ = words.take(fitting(text), edit) }
         case ("submit", "drop-own"), ("press", "drop-written"): isWriting = false
         case ("press", "drop-write"): (isWriting, focus) = (true, "drop-own")
-        case ("returned", "how"): unasked = nil
+        case ("folded", _): return lookAgain()
+        case ("returned", "how"):
+            unasked = nil
+            return lookAgain()
         case ("returned", "loo"): back = now; pushAsking.dropped()
         case ("press", "drop-ping"): return pushAsking.answered(true)
         case ("press", "drop-no-ping"): return pushAsking.answered(false)
@@ -137,6 +145,7 @@ struct Wheel: Page {
             send(event.name == "send" ? type : .warning, now: now)
             return next(now)
         case ("press", "drop-how"): go = .open("how")
+        case ("press", "drop-newest"): go = .open(Frame.Tab.feed.page)
         case ("press", let id):
             if let said = ownWords.first(where: { $0.id == id }) { words.put(said.words); isWriting = false }
             if let pal = pals.first(where: { Self.id($0) == id }) { chosen = Set(told(of: chosen)).symmetricDifference([pal.id]) }
@@ -252,6 +261,11 @@ struct Wheel: Page {
         }
         if PalNews.isMine(id) {
             news.answer(id, outcome)
+            // The page says how long ago by the phone's clock, and the rest waits for that.
+            return isFoldedShut && !isSignedOut && news.newest != nil ? clock.ask(about: [now]) : next(now)
+        }
+        if DeviceClock.isMine(id) {
+            clock.answer(id, outcome)
             return next(now)
         }
         guard let kept = Kept(rawValue: id) else { return pushAsking.answer(id, outcome) ?? next(now) }
@@ -273,6 +287,13 @@ struct Wheel: Page {
 
     /// What our server is asked for, once the phone has nothing left to say.
     private mutating func fetch() -> Job? { mine.fetch() ?? news.fetch(token: mine.token) }
+
+    /// Shut, the page shows the newest drop, so it asks who has been since. Coming up asks by itself.
+    private mutating func lookAgain() -> Job? {
+        guard isFoldedShut, !mine.isReading else { return nil }
+        news.shown()
+        return news.fetch(token: mine.token)
+    }
 
     private mutating func takeMine() {
         // Somebody else's picks aren't yours.
@@ -345,17 +366,28 @@ struct Wheel: Page {
     private static let halfADay: TimeInterval = 12 * 3600
 
     func nextChange(after now: Date) -> Date? {
-        asks(now: now).map { min($0.addingTimeInterval((minutesGone(since: $0, now: now) + 1) * 60), $0.addingTimeInterval(Self.halfADay)) }
+        func nextMinute(since date: Date) -> Date { date.addingTimeInterval((minutesGone(since: date, now: now) + 1) * 60) }
+        return [asks(now: now).map { min(nextMinute(since: $0), $0.addingTimeInterval(Self.halfADay)) }, newestDrop(now: now).map { nextMinute(since: $0.at) }].compactMap { $0 }.min()
+    }
+
+    /// For a glance at a shut iPhone Duo. An idea and the question about pings come before it, and so does how yours was, unless
+    /// a pal has been since. A made-up one waits until it's known that nobody is signed in.
+    private func newestDrop(now: Date) -> FeedItem? {
+        guard isFoldedShut, idea == nil, pushAsking.question == nil, let newest = who == .nobody ? (mine.isReading ? nil : madeUpNewest) : news.newest else { return nil }
+        if let asked = asks(now: now), newest.mine || newest.at <= asked { return nil }
+        return newest
     }
 
     func page(now: Date) -> Node {
-        Node("Stack", "drop", ["gap": "medium"], [
+        let newest = newestDrop(now: now)
+        return Node("Stack", "drop", ["gap": "medium"], [
             Node("Heading", "drop-title", ["text": "Poopalz", "level": 1]),
             wheelOfKinds("drop-wheel", on: type, action: isToNobody ? "Log it" : "Send", poo: name, isAlone: knowsAll && pals.isEmpty, around: around),
+        ] + (newest.map { [newestLine($0, now: now)] } ?? []) + [
             row("drop-to", [Node("Text", "drop-who", ["text": .text(goesTo), "tone": "muted"])] + (canChoose && !isChoosing ? [choose("Pick who gets it")] : [])),
         ] + choosing + says + [
             button("drop-brewing", kept("One brewing? \(warns) 🚨"), ["variant": "soft"]),
-        ] + outgoing.words.enumerated().map { Node("Text", "drop-waiting-\($0.offset)", ["text": .text($0.element), "tone": "muted"]) } + last(now: now))
+        ] + outgoing.words.enumerated().map { Node("Text", "drop-waiting-\($0.offset)", ["text": .text($0.element), "tone": "muted"]) } + (newest == nil ? last(now: now) : []))
     }
 
     /// One thing at a time under the wheel: an idea that's in, the question about pings, or how yours was.
@@ -378,6 +410,13 @@ struct Wheel: Page {
             ])]
         }
         return asks(now: now).map { [button("drop-how", "How was the one \(timeAgo($0, now: now, calendar: Self.calendar))?", ["variant": "plain"])] } ?? []
+    }
+
+    /// Right under the wheel, because a shut Duo has no room for the end of the page.
+    private func newestLine(_ item: FeedItem, now: Date) -> Node {
+        var calendar = DeviceClock.calendar
+        calendar.timeZone = TimeZone(secondsFromGMT: Int(clock.minutes(at: now) * 60)) ?? .gmt
+        return button("drop-newest", "\(item.mine ? "You" : item.from.name) dropped \(item.type.one) · \(timeAgo(item.at, now: now, calendar: calendar))", ["variant": "plain", "size": "sm"])
     }
 
     /// Made-up ones, for a link to show, until pages read the real ideas.

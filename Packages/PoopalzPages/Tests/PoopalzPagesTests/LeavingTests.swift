@@ -189,7 +189,8 @@ struct LeavingTests {
         let before = it
         try it.open(link)
         #expect(it.keys == before.keys && it.files == before.files && it.phone["poopalz.account"] != nil)
-        #expect(!it.requests.contains { $0.hasPrefix("DELETE") })
+        // A poo deleted before still goes.
+        #expect(!it.requests.contains { $0.hasPrefix("DELETE") && !$0.contains("/v1/drops/") })
     }
 }
 

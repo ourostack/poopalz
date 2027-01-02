@@ -40,7 +40,7 @@ struct Outgoing {
     private enum SendStep { case clock, drop(OutboxDrop, String, token: String) }
     private enum Ending { case sent(Int?), waiting(String), kept(String) }
 
-    private static let phone = "out-phone", sending = "out-send", clockID = "clock-"
+    private static let phone = "out-phone", sending = "out-send", mark = "out-"
     /// For one that goes before the phone has said who you are. It's never a file.
     private static let unnamed = ""
     /// Where the iPhone app keeps those it couldn't say whose they were.
@@ -78,7 +78,7 @@ struct Outgoing {
     /// A link asked to see how it is with no signal. It's only for the made-up person, whose poos go nowhere.
     private var hasNoSignal = false
 
-    static func isMine(_ id: String) -> Bool { [phone, sending].contains(id) || id.hasPrefix(clockID) }
+    static func isMine(_ id: String) -> Bool { id.hasPrefix(mark) }
 
     private var isPretend: Bool { hasNoSignal && who == .nobody }
 
@@ -316,7 +316,9 @@ struct Outgoing {
         if !times.isEmpty {
             timed.formUnion(times)
             onWay = .clock
-            return clock.ask(about: times.sorted())
+            let asked = clock.ask(about: times.sorted())
+            // The page has a clock of its own, and both count from 1.
+            return Job(id: Self.mark + asked.id, work: asked.work)
         }
         pass.removeAll { $0 == drop.id }
         let day = Date(timeIntervalSince1970: drop.at.timeIntervalSince1970 + clock.minutes(at: drop.at) * 60).formatted(.iso8601.year().month().day())
@@ -338,7 +340,7 @@ struct Outgoing {
         }
         let step = onWay
         onWay = nil
-        if id.hasPrefix(Self.clockID) { return clock.answer(id, outcome) }
+        if id.hasPrefix(Self.mark + "clock-") { return clock.answer(String(id.dropFirst(Self.mark.count)), outcome) }
         guard case .drop(let drop, let path, let token)? = step else { return }
         let sent = outcome.read(DropResponse.self, by: .poopalz)?.drop, became = turned.removeValue(forKey: drop.id)
         if outcome.hasReply { isOffline = false }

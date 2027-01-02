@@ -79,3 +79,28 @@ public struct InvitedPerson: Sendable, Identifiable, Equatable {
         (self.id, self.name, self.status, self.invite, self.nudgedAt) = (id, name, status, invite, nudgedAt)
     }
 }
+
+extension InvitedPerson {
+    /// Everyone you've invited or asked, and where they're at. Someone who said yes stays for a week.
+    /// - `waiting`: the invites nobody has joined with. `joined` is who did with the others.
+    /// - `known`: who this phone sent something to, by the invite's code or "@handle", and when it last nudged them.
+    public static func list(waiting: [Invite], joined: Set<String>, asked: [Pal], pals: [Pal], now: Date, known: (String) -> (name: String, nudgedAt: Date?)?) -> [InvitedPerson] {
+        let fresh = pals.filter { ($0.since ?? .distantPast) > now.addingTimeInterval(-7 * 86_400) }
+        var said = fresh.filter { joined.contains($0.id) }
+        var open: [InvitedPerson] = []
+        for invite in waiting {
+            let person = known(invite.code)
+            // They joined some other way, such as your handle, so the invite never heard. Their name is all there is to go on.
+            if let person, let pal = pals.first(where: { !joined.contains($0.id) && $0.name.lowercased() == person.name.lowercased() && ($0.since ?? .distantPast) > invite.at }) {
+                if fresh.contains(pal), !said.contains(pal) { said.append(pal) }
+                continue
+            }
+            open.append(InvitedPerson(id: invite.code, name: person?.name ?? "Someone you invited", status: invite.here == true ? .here : invite.openedAt == nil ? .sent(invite.at) : .opened,
+                                      invite: invite, nudgedAt: person?.nudgedAt))
+        }
+        return open + asked.map { pal in
+            let id = "@\(pal.handle ?? pal.id)"
+            return InvitedPerson(id: id, name: pal.name, status: .here, nudgedAt: known(id)?.nudgedAt)
+        } + said.map { InvitedPerson(id: $0.id, name: $0.name, status: .pals) }
+    }
+}

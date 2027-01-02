@@ -10,7 +10,7 @@ import Testing
 
     @Test func aReactionIsSentAndTakenBack() throws {
         var brain = Brain()
-        #expect(try words(&brain, message("start")).prefix(6) == ["😷", "Felix", "dropped a stanky one · 6 minutes ago", "“Open a window. Open them all.”", "🙌 Maya", "React 🙌"])
+        #expect(try words(&brain, message("start")).prefix(6) == ["Felix", "dropped a stanky one · 6 minutes ago", "😷", "“Open a window. Open them all.”", "🙌 Maya", "React 🙌"])
         #expect(try words(&brain, press(after: 1))[4...5] == ["🙌 You, Maya", "Take back 🙌"])
         #expect(try words(&brain, press(after: 2))[4...5] == ["🙌 Maya", "React 🙌"])
     }
@@ -19,7 +19,7 @@ import Testing
         var brain = Brain()
         let wakeAt = try #require(try reply(&brain, message("start"))["wakeAt"] as? Int)
         #expect(wakeAt == start + 60_000)
-        #expect(try words(&brain, message("wake", after: 60))[2] == "dropped a stanky one · 7 minutes ago")
+        #expect(try words(&brain, message("wake", after: 60))[1] == "dropped a stanky one · 7 minutes ago")
     }
 
     @Test(arguments: ["🔥", Chosen(picture: "one")])
@@ -35,7 +35,7 @@ import Testing
         let own = FeedItem(id: "d", from: PersonRef(id: "me", name: "Sam"), type: .baby, at: now, mine: true, reactions: [sent("🔥", by: maya)])
         var toilet = holding(own)
         let page = toilet.page(now: now)
-        #expect(texts(page) == [own.chosen.emoji, "You", "dropped \(PooType.baby.one) · just now", "🔥 Maya"].map(Prop.text))
+        #expect(texts(page) == ["You", "dropped \(PooType.baby.one) · just now", own.chosen.emoji, "🔥 Maya"].map(Prop.text))
         #expect(!ids(page).contains("d-react"))
         toilet.press("d-react", now: now)
         #expect(toilet.items == [own])
@@ -71,7 +71,7 @@ import Testing
     private func words(_ brain: inout Brain, _ message: String) throws -> [String] {
         func said(_ node: [String: Any]) -> [String] {
             let props = node["props"] as? [String: Any]
-            let own = [props?["text"], props?["label"]].compactMap { $0 as? String }
+            let own = [props?["title"], props?["description"], props?["text"], props?["label"]].compactMap { $0 as? String }
             return own + (node["children"] as? [[String: Any]] ?? []).flatMap(said)
         }
         let answer = try reply(&brain, message)
@@ -84,7 +84,7 @@ import Testing
 
     private func sent(_ emoji: Chosen, by person: PersonRef) -> Reaction { Reaction(from: person, emoji: emoji, at: now) }
 
-    private func texts(_ node: Node) -> [Prop] { [node.props["text"]].compactMap { $0 } + node.children.flatMap(texts) }
+    private func texts(_ node: Node) -> [Prop] { ["title", "description", "text"].compactMap { node.props[$0] } + node.children.flatMap(texts) }
 
     private func ids(_ node: Node) -> [String] { [node.id] + node.children.flatMap(ids) }
 }
