@@ -39,7 +39,7 @@ struct YourReview: Page {
         return Node("App.ReviewCards", "review-cards", props)
     }
 
-    /// The first of Ari's 2019 row colours, as in Poopalz/Design/Palette.swift.
+    /// The first of Ari's 2019 row colours, as in Poopalz/Borrowed/Palette.swift.
     private static let rows: [UInt32] = [0x4EAC63, 0x6B8166, 0x61AFAE, 0x51554D]
 }
 

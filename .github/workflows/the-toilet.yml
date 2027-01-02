@@ -3,14 +3,13 @@ name: Pages drawn natively
 # The pages in Packages/PoopalzPages on iPhone, Android and the web: each is built and pressed, and pictures are kept.
 #
 # The branch rules require the rules, the web and Android, so a page can't merge before it has been pressed there. They skip
-# themselves when nothing they read changed (pages/changed.mjs), which counts as passed. iPhone isn't required: a Mac can take
+# themselves on a pull request that changes nothing they read, which counts as passed. iPhone isn't required: a Mac can take
 # an hour or more to come free. When it keeps failing on main, auto-revert.yml opens an issue.
 on:
   pull_request:
   push:
     branches: [main]
-    # All of Poopalz/, because a page can borrow any of its files. The first job then skips the rest when no page reads what changed.
-    paths: [Packages/PoopalzPages/**, Packages/PoopalzLog/**, api/test/log-vectors.json, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, Poopalz/**, pages/**, sites/app/**, .github/actions/select-xcode/**, .github/workflows/the-toilet.yml, .github/workflows/press-on-iphone.yml]
+    paths: [Packages/PoopalzPages/**, Poopalz/Borrowed/**, Packages/PoopalzLog/**, api/test/log-vectors.json, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, Poopalz/Resources/Assets.xcassets/**, .github/actions/select-xcode/**, .github/workflows/the-toilet.yml, .github/workflows/press-on-iphone.yml]
 
 permissions:
   contents: read
@@ -48,12 +47,10 @@ jobs:
           echo "mac=$(node "$RUNNER_TEMP/mac-line.mjs" macos-26)" >> "$GITHUB_OUTPUT"
       - id: look
         env:
-          BEFORE: ${{ github.event.before }}
+          READS: Packages/PoopalzPages Poopalz/Borrowed Packages/PoopalzLog api/test/log-vectors.json Packages/PoopalzCore/Package.swift Packages/PoopalzCore/Sources/PoopalzRules pages sites/app Poopalz/Resources/Assets.xcassets .github/actions/select-xcode .github/workflows/the-toilet.yml .github/workflows/press-on-iphone.yml
         run: |
-          since=HEAD^1
-          if [ "$GITHUB_EVENT_NAME" = push ]; then since=$BEFORE; git fetch -q --depth=1 origin "$since" || true; fi
           # Only a clear no skips them. If this can't tell, they run.
-          if [ "$(node pages/changed.mjs "$since")" = no ]; then echo "pages=no" | tee -a "$GITHUB_OUTPUT"; fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- $READS; then echo "pages=no" | tee -a "$GITHUB_OUTPUT"; fi
       - id: parts
         name: How many Macs do the iPhone's presses need?
         run: echo "parts=$(node pages/iphone/part.mjs count)" >> "$GITHUB_OUTPUT"
@@ -67,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pages/swift.sh
-      - run: node --test pages/lists.test.mjs pages/changed.test.mjs pages/iphone/part.test.mjs
+      - run: node --test pages/lists.test.mjs pages/iphone/part.test.mjs
       - run: swift test --build-system native --package-path Packages/PoopalzPages
       - run: swift test --build-system native --package-path Packages/PoopalzLog
       - run: node --test pages/android/part.test.mjs
@@ -238,10 +235,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
     # Pushes to main come faster than the Macs do, so they take turns, each with all its parts. The one whose turn it is finishes,
-    # then the newest goes. GitHub cancels this for those in between: the newest has their changes too. One that skips them takes
-    # no turn, so it never cancels one that has something to press.
+    # then the newest goes. GitHub cancels this for those in between: the newest has their changes too.
     concurrency:
-      group: the-toilet-iphone-${{ needs.changes.outputs.pages == 'no' && github.run_id || github.event.pull_request.number || github.ref }}
+      group: the-toilet-iphone-${{ github.event.pull_request.number || github.ref }}
     uses: ./.github/workflows/press-on-iphone.yml
     with:
       # Any number of parts presses everything, so this still does when the first job went wrong.

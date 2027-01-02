@@ -51,5 +51,5 @@ test("each part and job is listed by the name of its file", () => {
 
 test("project.yml names no Swift file of today's app, because every page that did would edit the same list", () => {
   const listed = readFileSync(new URL("iphone/project.yml", import.meta.url), "utf8").match(/^\s*- .*Poopalz\/.*\.swift\b/gm) ?? [];
-  assert.deepEqual(listed, [], "Link each of these in pages/iphone/Sources/today instead, as pages/README.md says.");
+  assert.deepEqual(listed, [], "Move each of these to Poopalz/Borrowed instead, as pages/README.md says.");
 });

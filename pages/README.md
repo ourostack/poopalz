@@ -44,7 +44,7 @@ A page brings files of its own for these too, so two pages can merge in either o
 
 - **A part needs a drawing on all three,** or that platform doesn't build. A job can be on only some: the others answer `unsupported`.
 - **A permission on Android** goes in a manifest of the page's own, `pages/android/app/src/main/manifests/<page>.xml`. To let another app open a file, keep it in a folder of its own inside the cache's `shared` folder, which `manifests/sharing.xml` lets them open already.
-- **A file of today's app that the iPhone borrows** is a link to it: `cd pages/iphone/Sources/today && ln -s ../../../../Poopalz/Design/Palette.swift .` The pages are then pressed again whenever that file changes.
+- **A file of today's app that the iPhone page uses too** moves to [`Poopalz/Borrowed`](../Poopalz/Borrowed), as it is. Both apps build that folder, and the pages are pressed again when something in it changes. Look for its old path in the repository, because some files are also named elsewhere.
 - **A package, or anything else the iPhone needs in `project.yml`,** goes in a file of its own, `pages/iphone/needs/<what it brings>.yml`, as [`OuroIdeas.yml`](iphone/needs/OuroIdeas.yml) is. Name it after what it brings, so two pages that need the same one add the same file. Paths in it start from `needs`.
 - **A part that Swift draws at every frame** has a way in of its own: a file each in `PagesDoor` and `PagesDoorJava`, as [`ThrowingDoor.swift`](../Packages/PoopalzPages/Sources/PagesDoor/ThrowingDoor.swift) and [`throwing.c`](../Packages/PoopalzPages/Sources/PagesDoorJava/throwing.c) are. The web asks it through `DrawContext`.
 

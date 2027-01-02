@@ -25,8 +25,9 @@ targets:
     type: application
     platform: iOS
     sources:
-      - Sources # a file borrowed from today's app is a link in Sources/today
+      - Sources
       - ../parts
+      - ../../Poopalz/Borrowed # files of today's app that a page uses too
       - ../../Poopalz/Resources/Assets.xcassets # has the pals
     dependencies:
       - package: PoopalzCore
