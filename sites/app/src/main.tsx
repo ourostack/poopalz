@@ -23,11 +23,18 @@ function Screen(props: Pick<OuroScreenProps, "tree" | "onEvent">) {
   );
 }
 
+/** A row's button doesn't say its id (ourostack/ouro-ui#8067), so this finds it by its place among the rows. */
+function row(tree: ComposedNode, id: string) {
+  const rows = (node: ComposedNode): string[] => [...(node.component === "Screen.Item" && node.props.pressable === true ? [node.id] : []), ...node.children.flatMap(rows)];
+  const place = rows(tree).indexOf(id);
+  return place < 0 ? undefined : document.querySelectorAll<HTMLElement>('[data-slot="item-select"]')[place];
+}
+
 function Pages({ brain }: { brain: Brain }) {
   const page = useSyncExternalStore(brain.onPage, brain.page);
   useEffect(() => {
     if (!page.focus) return;
-    const part = document.querySelector<HTMLElement>(`[data-ouro-screen-node="${page.focus}"]`);
+    const part = document.querySelector<HTMLElement>(`[data-ouro-screen-node="${page.focus}"]`) ?? row(page.tree, page.focus);
     // A code is six boxes, and typing starts in the one Tab would reach.
     (part?.querySelector<HTMLElement>('[tabindex="0"]') ?? part)?.focus();
   }, [page]);
