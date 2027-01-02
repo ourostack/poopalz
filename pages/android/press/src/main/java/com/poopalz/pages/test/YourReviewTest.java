@@ -56,7 +56,10 @@ public class YourReviewTest {
             }
             Thread.sleep(100);
         }
-        throw new AssertionError(title + " never stopped in the middle");
+        StringBuilder there = new StringBuilder();
+        for (UiObject2 card : phone.findObject(By.desc("Your 2026, in cards")).findObjects(By.desc(Pattern.compile(".+, .+"))))
+            there.append("; ").append(card.getContentDescription()).append(" is at ").append(card.getVisibleBounds().toShortString());
+        throw new AssertionError(title + " never stopped in the middle, which is " + middle + there);
     }
 
     /** There's no card to turn to, so the one that's there stays, in the middle. */
