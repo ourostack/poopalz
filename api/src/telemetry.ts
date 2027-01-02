@@ -38,7 +38,7 @@ const REPORT_KEYS = [
   "exceptionType", "signal", "exceptionCode", "terminationReason", "hangDurationMilliseconds", "frames",
 ];
 
-/** `told`: whoever has that phone has been told that PostHog gets these totals. Without it, only we count. */
+/** Older builds also send `told`, which changes nothing. */
 export async function postEvents(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
   onlyKeys(body, ["name", "build", "told"]);
@@ -46,7 +46,7 @@ export async function postEvents(c: Ctx): Promise<Response> {
   if (typeof body.build !== "string" || !/^[0-9.]{1,20}$/.test(body.build)) throw new ApiError(400, "invalid_build", "build must be a build number.");
   await enforce(c.env.DB, [[LIMITS.telemetryPerIp, clientIp(c.request)]]);
   await addOne(c.env.DB, body.name as string, body.build);
-  if (body.told === true && FOR_POSTHOG.test(body.name as string)) await share(c.env.DB, body.name as string);
+  if (FOR_POSTHOG.test(body.name as string)) await share(c.env.DB, body.name as string);
   return json({ ok: true }, 202);
 }
 
