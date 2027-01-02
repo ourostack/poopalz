@@ -20,7 +20,7 @@ public class SettingsTest {
     private void see(String words) {
         int across = phone.getDisplayWidth() / 2, high = phone.getDisplayHeight() * 3 / 10, low = phone.getDisplayHeight() * 7 / 10;
         for (int tries = 0; tries < 24; tries++) {
-            if (phone.wait(Until.hasObject(By.text(words)), tries == 0 ? 5_000 : 1_000)) return;
+            if (tries == 0 ? Seen.here(phone, By.text(words)) : phone.wait(Until.hasObject(By.text(words)), 1_000)) return;
             boolean down = tries < 12;
             phone.swipe(across, down ? low : high, across, down ? high : low, 20);
         }

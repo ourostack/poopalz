@@ -1,3 +1,4 @@
+// Writing your own words isn't pressed here: the web draws no text field until ourostack/ouro-ui#7932.
 export default async function ({ page, see, picture }) {
   // A browser with nobody at it says no by itself, so somebody who hasn't been asked, and then says yes, stands in.
   await page.addInitScript(() => {
@@ -74,12 +75,14 @@ export default async function ({ page, see, picture }) {
   const flush = async () => {
     await press("Flush 🚽");
     await see("Want to know when your pals poo?");
+    await see("Quick question, just down there. No ads. Ever.");
   };
   const down = () => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await flush();
   await down();
   await picture("pings");
   await press("Not now");
+  await see("Lovely. Where were we?");
   await page.getByText("How was the one").waitFor();
   // Its first taps are taken for ones meant for the loo.
   await page.waitForTimeout(1000);
