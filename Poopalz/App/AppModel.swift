@@ -2770,7 +2770,7 @@ final class AppModel {
     /// Why it wouldn't ask right now. Nil when it would, and before the shortcut has run, as that's why then.
     func whyPoopingIsQuiet() -> PoopingAsks.Quiet? {
         guard poopingAsks.hasRun else { return nil }
-        if case .quiet(let why) = poopingAsks.verdict(at: now(), log: log.entries, zones: zones) { why } else { nil }
+        return if case .quiet(let why) = poopingAsks.verdict(at: now(), log: log.entries, zones: zones) { why } else { nil }
     }
 
     /// When one last dropped down, so coming to the front doesn't take away the one they're looking at.
