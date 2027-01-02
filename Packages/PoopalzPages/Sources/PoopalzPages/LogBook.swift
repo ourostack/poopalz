@@ -16,7 +16,6 @@ struct LogBook: Page {
     /// How many pals you have, who could see one you add.
     private let pals: Int
     private var clock = DeviceClock()
-    private var times = NewTimes()
     /// The one that's open in How'd it go?
     private var opened: UUID?
     private var news: String?
@@ -40,7 +39,6 @@ struct LogBook: Page {
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
         case ("shown", _), ("press", "log-retry"): return yours.shown()
-        case ("again", _): return opened == nil ? times.send(for: yours) : nil
         case ("returned", "earlier"): return add(event.value, now: now)
         case ("returned", "how"):
             guard let id = opened else { break }
@@ -105,10 +103,9 @@ struct LogBook: Page {
     private static let unsaved = "Your phone couldn’t save your log. Free up some space, then tap “Try again” before you leave this page."
 
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
-        if NewTimes.isMine(id) { return times.answer(id, outcome, for: yours, mayGoOn: opened == nil) }
         guard YourLog.isMine(id) else {
             clock.answer(id, outcome)
-            return opened == nil ? times.send(for: yours) : nil
+            return nil
         }
         if let next = yours.answer(id, outcome) { return next }
         guard !yours.isBusy else { return nil }

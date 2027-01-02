@@ -147,6 +147,11 @@ public struct Brain {
         pass(&written, &bytes, now: now)
         // What one heard may have opened another.
         showNew()
+        for at in open.indices {
+            guard var frame = open[at].page as? Frame, let job = frame.takeJob() else { continue }
+            open[at].page = frame
+            settle(job, at, &written, &bytes, now: now)
+        }
         for at in open.indices { errandsDone += open[at].page.takeErrandsDone() }
         defer { errandsDone = [] }
         let focus = open[open.count - 1].page.takeFocus(), say = open[open.count - 1].page.takeSay()
@@ -178,6 +183,8 @@ public struct Brain {
                 settle(open[at].page.hear(Event(id: id ?? open[at].name, name: name, value: value), now: now), at, &written, &bytes, now: now)
                 continue
             }
+            frame.overhear(Event(id: id ?? open[at].name, name: name, value: value))
+            open[at].page = frame
             for tab in Frame.Tab.allCases where Teller(number: number, tab: tab) != teller {
                 let job = frame.tell(tab, Event(id: id ?? tab.page, name: name, value: value), now: now)
                 open[at].page = frame

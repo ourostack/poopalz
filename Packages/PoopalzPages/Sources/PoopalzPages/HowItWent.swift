@@ -34,6 +34,7 @@ struct HowItWent: Page {
     private var asksClock = true, isMoved = false
     private var focus: String?
     private var say: String?
+    private var news: Value?
     private var go: Go?
 
     /// The poo it's about. Nil while there's none to show, or when it's gone from the log.
@@ -203,6 +204,8 @@ struct HowItWent: Page {
         if let kind = owed.first(where: { name(for: $0) != nil }) {
             owed.remove(kind)
             queueing = kind
+            // The frame sends it, and it's in the saved log by now.
+            if kind == .time { news = .fields([NewTimes.news: .text(id.uuidString)]) }
             return list(kind, "setting-read", as: "how-owed")
         }
         if isClosing {
@@ -229,6 +232,11 @@ struct HowItWent: Page {
     mutating func takeSay() -> String? {
         defer { say = nil }
         return say ?? when.takeSay()
+    }
+
+    mutating func takeNews() -> Value? {
+        defer { news = nil }
+        return news
     }
 
     mutating func takeGo() -> Go? {
