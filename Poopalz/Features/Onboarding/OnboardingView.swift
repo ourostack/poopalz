@@ -248,7 +248,7 @@ private struct DuoStep: View {
                 if model.inviteList.contains(where: { $0.status != .pals }) { invited }
             } else {
                 PalArt(pose: .stand, height: model.requests.isEmpty && !waiting ? 130 : 90, alive: true)
-                Text(waiting ? "Your invites are out" : "Who's your number two?").stepTitle().accessibilityIdentifier("duo.title")
+                Text(waiting ? "Your invites are out" : model.knowsPals ? "Who's your number two?" : "Bring your pals").stepTitle().accessibilityIdentifier("duo.title")
                 PushAskCard()
                 ForEach(model.requests) { person in
                     PoopalzCard {
@@ -264,7 +264,7 @@ private struct DuoStep: View {
                         }
                     }
                 }
-                Text(waiting ? "Here's where everyone's at. It updates by itself." : "One pal is all you need. Pick someone who'll laugh.").stepWords()
+                Text(waiting ? "Here's where everyone's at. It updates by itself." : model.knowsPals ? "One pal is all you need. Pick someone who'll laugh." : "Invite someone who'll laugh.").stepWords()
                 if let error = model.stepError { OuroBanner(error, tone: .destructive) }
                 if waiting {
                     invited
@@ -274,7 +274,7 @@ private struct DuoStep: View {
                         small("Your invites stay open. You'll find them in My Pals.")
                     }
                 }
-                if let account = model.account { InviteButtons(account: account, more: waiting, link: false) }
+                if let account = model.account { InviteButtons(account: account, more: waiting || !model.knowsPals, link: false) }
                 VStack(spacing: 0) {
                     if anotherWay, let account = model.account {
                         ShareMyLink(account: account)
@@ -285,7 +285,7 @@ private struct DuoStep: View {
                             .accessibilityIdentifier("duo.another")
                     }
                     if !waiting {
-                        OuroButton("Go solo for now", variant: .plain) { model.finishOnboarding() }
+                        OuroButton(model.knowsPals ? "Go solo for now" : "Continue", variant: .plain) { model.finishOnboarding() }
                             .accessibilityIdentifier("duo.solo")
                         small("You can invite pals any time.")
                     }
