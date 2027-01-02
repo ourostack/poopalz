@@ -93,7 +93,17 @@ public class PalListTest {
             see("On Poopalz, hasn't said yes yet");
             picture(look + "-asked");
 
-            // "Add a pal" has a text field, which waits for ouro-ui-android#272.
+            press(By.text("Add a pal"));
+            BySelector field = By.clazz("android.widget.EditText");
+            press(field);
+            phone.findObject(field).setText("nobody");
+            phone.pressEnter();
+            see("Nobody has that handle.");
+            picture(look + "-adding");
+            phone.findObject(field).setText("gustotal");
+            phone.pressEnter();
+            see("Gus");
+
             open("pals?invite=zoe4you", "Add a pal?");
             picture(look + "-invited");
             press("Add pal, Zoe");
