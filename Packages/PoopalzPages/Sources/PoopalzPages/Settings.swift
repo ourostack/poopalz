@@ -131,11 +131,12 @@ struct Settings: Page {
                 card("yours", [heading("yours-title", "Your log, your business", level: 2)]
                     + setting("backup", "Back up my log", "So it's there on your next phone. Your phone locks it first. We can't open it.", isOn: isBackedUp, turns: "backup")
                     + setting("findable", "Let pals find me", "People who have your number or email, and your pals' pals, can find you here and see your name and handle. Never your gut log.", isOn: isFindable, turns: "finding me")
-                    + setting("where", "Remember where", "Puts a 💩 on a map for your year in review. Roughly where, in your private log. Pals never get it.", isOn: remembersWhere, turns: "places")
-                    + setting("telemetry", "Help fix Poopalz", "Sends us crash reports, and totals like how many poos were sent today. PostHog adds up some of them, but never the ones about poos. Never your name, or anything from your private log.", isOn: helpsFix, turns: "reports")),
+                    + setting("where", "Remember where", "Puts a 💩 on a map for your year in review. Roughly where, in your private log. Pals never get it.", isOn: remembersWhere, turns: "places")),
                 button("settings-sign-out", "Sign out", "soft"),
                 button("settings-delete-log", "Delete all log data", "outline", tone: "destructive"),
                 button("settings-delete-account", "Delete account", "plain", tone: "destructive"),
+                // By itself, so without the line that sets it off from the one above.
+                card("counting", Array(setting("telemetry", "Send crash reports and daily totals", "Like how many poos everyone logged. Never your name, or what yours were like.", isOn: helpsFix, turns: "reports").dropFirst())),
             ]
     }
 

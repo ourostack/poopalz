@@ -381,8 +381,6 @@ final class AppModel {
                         model.poopingOffer = nil
                         model.finishOnboarding()
                     }
-                    // As if they'd joined before PostHog got any totals.
-                    if UserDefaults.standard.bool(forKey: "PoopalzUntold") { model.telemetry.forgetTold() }
                     if pretendPings == .broken { await model.noteRegistered(false) }
                 }
             }
@@ -483,7 +481,6 @@ final class AppModel {
         self.proof = nil
         setName(name)
         offline = false
-        telemetry.wasTold()
         telemetry.count(.signupDone)
         await acceptInvite()
         await refreshPals()
@@ -577,7 +574,6 @@ final class AppModel {
         (landed, tappedDrop, joinedIn, pushAsk, pings, dropDown, registered) = (nil, nil, [], nil, nil, nil, nil)
         defaults.removeObject(forKey: Keys.ranPooping)
         poopingLines.startOver()
-        telemetry.forgetTold()
         poopingOffer = nil
         LogDocuments.forget()
         pictures.forget()

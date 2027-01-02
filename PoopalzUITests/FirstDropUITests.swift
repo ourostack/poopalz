@@ -526,7 +526,11 @@ final class FirstDropUITests: XCTestCase {
             for _ in 0..<4 where !app.buttons[id].isHittable { app.swipeUp() }
             XCTAssertTrue(app.buttons[id].isHittable, id)
         }
+        let counting = app.switches["me.telemetry"].firstMatch
+        for _ in 0..<4 where !counting.isHittable { app.swipeUp() }
+        XCTAssertTrue(counting.isHittable, "the switch is at the end")
         proof("settings-end")
+        for _ in 0..<4 where !app.buttons["me.deleteAccount"].isHittable { app.swipeDown() }
         app.buttons["me.deleteAccount"].tap()
         XCTAssertTrue(app.staticTexts["Delete your account?"].waitForExistence(timeout: patience))
     }
