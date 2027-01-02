@@ -28,7 +28,7 @@ public struct Brain {
         var state: String?
 
         struct Device: Decodable {
-            /// Only a host on an iPhone Duo says so.
+            /// Only said on a phone that folds.
             var foldedShut: Bool?
         }
 

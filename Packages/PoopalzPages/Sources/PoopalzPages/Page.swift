@@ -12,7 +12,7 @@ import Foundation
 /// - `again`, when the signal is back or the app comes to the front, to try what didn't work
 /// - `due`, when a time some page gave in `nextWork` has come
 /// - `news`, with the name of the page whose `takeNews` it was for its id, and what that page said
-/// - `folded`, when an iPhone Duo has been folded shut or is no longer. `isFoldedShut` then says which
+/// - `folded`, when a phone that folds, such as an iPhone Duo, has been folded shut or is no longer. `isFoldedShut` then says which
 /// - `errand`, with the errand's id, for what the system did or got for us while nobody was looking. It can come twice.
 struct Event {
     var id: String
@@ -42,8 +42,8 @@ enum Go: Equatable {
 
 /// One page, or a sheet over one, whose `page` is then a `Screen.Sheet`. How to add one is in pages/README.md.
 protocol Page {
-    /// It's on the cover screen of an iPhone Duo that is folded shut. Set as the page opens and before it hears `folded`.
-    /// Half folded isn't shut, and neither is any other device. A page that looks the same either way leaves this out.
+    /// It's on the cover screen of a phone that is folded shut: an iPhone Duo, or an Android one that folds. Set as the page opens
+    /// and before it hears `folded`. Half folded isn't shut, and neither is a phone that doesn't fold. A page that looks the same either way leaves this out.
     var isFoldedShut: Bool { get set }
     /// Hears what somebody did, and may ask the host for something.
     mutating func hear(_ event: Event, now: Date) -> Job?
