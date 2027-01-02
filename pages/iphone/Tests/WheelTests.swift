@@ -4,11 +4,20 @@ import XCTest
     private let app = XCUIApplication()
     private let look = ProcessInfo.processInfo.environment["LOOK"] ?? "light"
 
-    func testDroppingOne() {
+    func testDroppingOne() throws {
+        try XCTSkipIf(look == "still-light")
         continueAfterFailure = false
         app.open(URL(string: "poopalz-pages://open/drop")!)
         see(app.staticTexts["To all 2 pals"])
         picture(look)
+        // He wakes, moves and says things, and is still there after a poke and a pull.
+        let poo = app.descendants(matching: .any)["poo"].firstMatch
+        see(poo)
+        let him = poo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        him.tap()
+        picture("\(look)-poked")
+        him.press(forDuration: 0.05, thenDragTo: poo.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        see(poo)
         let wheel = app.descendants(matching: .any)["Poo wheel"].firstMatch
         see(wheel)
         // A place on the ring, in slices from the top.
@@ -66,6 +75,15 @@ import XCTest
     private func down() {
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.7))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.2)))
+    }
+
+    func testStandingStill() throws {
+        try XCTSkipUnless(look == "still-light", "press.sh turns on Reduce Motion for this one")
+        app.launch()
+        app.open(URL(string: "poopalz-pages://open/drop")!)
+        see(app.staticTexts["To all 2 pals"])
+        see(app.descendants(matching: .any)["poo"].firstMatch)
+        picture(look)
     }
 
     private func see(_ element: XCUIElement) {

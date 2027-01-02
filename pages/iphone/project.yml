@@ -22,7 +22,14 @@ targets:
   Pages:
     type: application
     platform: iOS
-    sources: [Sources, ../parts, ../../Poopalz/App/IdeaBoards.swift, ../../Poopalz/Resources/Assets.xcassets] # the last has the pals
+    sources:
+      - Sources
+      - ../parts
+      - ../../Poopalz/App/IdeaBoards.swift
+      # How today's app draws him, until it draws its pages this way too.
+      - ../../Poopalz/Features/Wheel/ShowDrawing.swift
+      - ../../Poopalz/Design/Palette.swift
+      - ../../Poopalz/Resources/Assets.xcassets # has the pals
     dependencies:
       - package: PoopalzCore
         product: PoopalzCore
