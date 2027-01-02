@@ -10,7 +10,7 @@ import PoopalzRules
 /// Poopalz/Features/Wheel/ShowStage.swift. Kept outside the page, so he carries on where he was when you come back to it.
 public struct PooStage: Sendable {
     public enum Happened: Sendable, Equatable {
-        /// He's on the screen, or something about who he belongs to has changed.
+        /// He's on the screen, or something about who he belongs to, or what they're doing, has changed.
         case show(Owner)
         /// Nobody can see him any more.
         case gone
@@ -39,9 +39,37 @@ public struct PooStage: Sendable {
         public var isStill: Bool
         /// How many seconds their clock is ahead of UTC.
         public var zone: Double
+        /// What they're doing on the page he's on.
+        var around: Around
 
-        public init(name: String, kind: String, isAlone: Bool, isStill: Bool, zone: Double) {
+        /// `around` is the wheel's own, as the page wrote it.
+        public init(name: String, kind: String, isAlone: Bool, isStill: Bool, zone: Double, around: String? = nil) {
             (self.name, self.kind, self.isAlone, self.isStill, self.zone) = (name, PooType(rawValue: kind) ?? .goodOl, isAlone, isStill, zone)
+            self.around = around.flatMap { try? JSONDecoder().decode(Around.self, from: Data($0.utf8)) } ?? Around()
+        }
+    }
+
+    /// What's going on under the wheel, which he has views on. The page says how it is, and he works out what changed. The
+    /// platforms only pass it on, so he can hear of something new without a change to any of them.
+    struct Around: Sendable, Equatable, Codable {
+        /// How many times they've asked for another line.
+        var rolls = 0
+        /// How long their own words are, while they're writing them.
+        var letters: Int?
+        /// They have words of their own for this one.
+        var hasWords = false
+        /// The page is asking about pings.
+        var isAsking = false
+        /// It would be, but something else has the question's place.
+        var isHeld = false
+
+        var isWriting: Bool { letters != nil }
+
+        /// The same each time, or the wheel would seem to change.
+        var written: String {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            return (try? encoder.encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         }
     }
 
@@ -74,6 +102,10 @@ public struct PooStage: Sendable {
     private var turned: Double?
     private var saidAt = -1.0
     private var zone = 0.0
+    private var around = Around()
+
+    /// The question itself is on the page, with its buttons.
+    static let question = "Quick question, just down there. No ads. Ever."
 
     public init() {}
 
@@ -139,7 +171,9 @@ public struct PooStage: Sendable {
         zone = owner.zone
         if show == nil { show = Show(seed: Int(now), isStill: owner.isStill) }
         show!.isStill = owner.isStill
-        guard since == nil else { return }
+        let was = around
+        around = owner.around
+        guard since == nil else { return follow(was, now) }
         since = now
         let away = left.map { now - $0 } ?? .infinity
         act(now) { $0.turn(at: $1, to: owner.kind, speed: 0, clockwise: true) }
@@ -147,10 +181,31 @@ public struct PooStage: Sendable {
             let (hour, day) = clock(now)
             var opening = Show.Opening(name: owner.name, hour: hour, day: day)
             opening.isAlone = owner.isAlone
+            if around.isAsking { opening.asks = Self.question }
             act(now) { $0.open(at: $1, opening) }
-        } else if away >= Self.quickLook {
-            act(now) { $0.changeWhileAway(at: $1) }
+            return
         }
+        if away >= Self.quickLook { act(now) { $0.changeWhileAway(at: $1) } }
+        if around.isWriting != was.isWriting { act(now) { [around] in $0.write(at: $1, around.isWriting) } }
+        if around.isAsking != show!.isWaiting { ask(around.isAsking, "Where were we?", now) }
+    }
+
+    /// Something changed on the page while he was there to see it.
+    private mutating func follow(_ was: Around, _ now: Double) {
+        if around.isWriting != was.isWriting {
+            act(now) { [around] show, t in
+                show.write(at: t, around.isWriting)
+                if !around.isWriting, around.hasWords { show.wrote(at: t) }
+            }
+        } else if let letters = around.letters, letters != was.letters {
+            act(now) { $0.typed(at: $1, letters) }
+        }
+        if around.rolls > was.rolls { act(now) { $0.rolled(at: $1) } }
+        if around.isAsking != was.isAsking { ask(around.isAsking, around.isHeld ? "Where were we?" : "Lovely. Where were we?", now) }
+    }
+
+    private mutating func ask(_ isAsking: Bool, _ answer: String, _ now: Double) {
+        act(now) { if isAsking { $0.ask(at: $1, Self.question) } else { $0.answer(at: $1, answer) } }
     }
 
     private mutating func act(_ now: Double, _ change: (inout Show, Double) -> Void) {
@@ -181,13 +236,13 @@ extension PooStage {
     private struct Message: Decodable {
         var type: String, now: Double
         var x, y, by, speed, points, zone: Double?
-        var kind, name: String?
+        var kind, name, around: String?
         var isAlone, isStill: Bool?
 
         var happened: Happened? {
             let (x, y, kind) = (x ?? 0, y ?? 0, kind ?? "")
             return switch type {
-            case "show": .show(Owner(name: name ?? "", kind: kind, isAlone: isAlone ?? false, isStill: isStill ?? false, zone: zone ?? 0))
+            case "show": .show(Owner(name: name ?? "", kind: kind, isAlone: isAlone ?? false, isStill: isStill ?? false, zone: zone ?? 0, around: around))
             case "gone": .gone
             case "turn": .turn(PooType(rawValue: kind) ?? .goodOl, by: by ?? 0, speed: speed ?? 0)
             case "land": .land(PooType(rawValue: kind) ?? .goodOl)

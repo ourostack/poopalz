@@ -20,7 +20,7 @@ public class LogBookTest {
     /** The page is taller than the screen, so what isn't there yet may be further down or up. */
     private void see(BySelector what) {
         for (int tries = 0; tries < 16; tries++) {
-            if (phone.wait(Until.hasObject(what), tries == 0 ? 30_000 : 1_000)) return;
+            if (tries == 0 ? Seen.here(phone, what) : phone.wait(Until.hasObject(what), 1_000)) return;
             // Down the edge, because a finger on the wheel turns it.
             int edge = phone.getDisplayWidth() / 40, high = phone.getDisplayHeight() * 2 / 5, low = phone.getDisplayHeight() * 3 / 5;
             phone.swipe(edge, tries < 8 ? low : high, edge, tries < 8 ? high : low, 20);
@@ -44,7 +44,7 @@ public class LogBookTest {
     public void addingOneFromEarlier() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/log com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/log com.poopalz.pages");
             see(By.text("Your log"));
             see(By.textStartsWith("💩 "));
             picture(look);
@@ -65,7 +65,7 @@ public class LogBookTest {
             picture(look + "-added");
             see(By.text("😷 Stanky"));
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }

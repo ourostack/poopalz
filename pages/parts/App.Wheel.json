@@ -12,7 +12,8 @@
     "action": { "description": "What pressing the middle does, such as Send.", "required": true, "type": { "kind": "string" } },
     "prompt": { "description": "What the middle says until one is picked, such as Pick one. While it's there, the middle does nothing.", "type": { "kind": "string" } },
     "poo": { "description": "Whose poo lives in the middle, over the button: the name he says hello to, such as Sam. Packages/PoopalzPages/Sources/PoopalzPages/PooStage.swift runs him.", "type": { "kind": "string" } },
-    "alone": { "description": "Whoever's poo it is has no pals.", "type": { "kind": "boolean", "default": false } }
+    "alone": { "description": "Whoever's poo it is has no pals.", "type": { "kind": "boolean", "default": false } },
+    "around": { "description": "What they're doing on the page, for him to react to. PooStage.Around writes and reads it, and each platform only passes it on.", "type": { "kind": "string" } }
   },
   "events": {
     "pick": { "description": "It's coming to rest on another kind, or on any kind while there's a prompt.", "value": { "option": { "description": "Which one.", "type": "string", "names": "options" } } },

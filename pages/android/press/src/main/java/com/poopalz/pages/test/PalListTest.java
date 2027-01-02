@@ -21,7 +21,7 @@ public class PalListTest {
     private void find(BySelector what) {
         int across = phone.getDisplayWidth() / 2, high = phone.getDisplayHeight() * 3 / 10, low = phone.getDisplayHeight() * 7 / 10;
         for (int tries = 0; tries < 24; tries++) {
-            if (phone.wait(Until.hasObject(what), tries == 0 ? 5_000 : 1_000)) return;
+            if (tries == 0 ? Seen.here(phone, what) : phone.wait(Until.hasObject(what), 1_000)) return;
             boolean down = tries < 10;
             phone.swipe(across, down ? low : high, across, down ? high : low, 40);
         }
@@ -56,8 +56,8 @@ public class PalListTest {
 
     private void open(String page, String first) throws Exception {
         // A new start each time, so the page is as it was made up.
-        phone.executeShellCommand("pm clear com.poopalz.pages");
-        phone.executeShellCommand("am start -W -n com.poopalz.pages/.PagesActivity -a android.intent.action.VIEW -d poopalz-pages://open/" + page);
+        App.clear(phone);
+        App.start(phone, "-n com.poopalz.pages/.PagesActivity -a android.intent.action.VIEW -d poopalz-pages://open/" + page);
         assertTrue(page + " never opened", phone.wait(Until.hasObject(By.text(first)), 30_000));
     }
 
@@ -70,7 +70,7 @@ public class PalListTest {
     /** So that what fails here doesn't fail the next page too. */
     @After
     public void leaveNothingOpen() throws Exception {
-        phone.executeShellCommand("pm clear com.poopalz.pages");
+        App.clear(phone);
     }
 
     @Test

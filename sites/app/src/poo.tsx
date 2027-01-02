@@ -36,7 +36,7 @@ interface OnStage {
 }
 
 /** Keeps him going while he's on the screen. Without an `owner` there's nobody in the wheel, and nothing here does anything. */
-export function usePoo(owner: string | undefined, isAlone: boolean, kind: () => string): OnStage {
+export function usePoo(owner: string | undefined, isAlone: boolean, around: string | undefined, kind: () => string): OnStage {
   const swift = useContext(DrawContext)!;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [{ says, sayings, spoken }, setSaid] = useState({ says: "", sayings: 0, spoken: "Your poo." });
@@ -44,6 +44,10 @@ export function usePoo(owner: string | undefined, isAlone: boolean, kind: () => 
   const next = useRef<{ frame?: number; timer?: ReturnType<typeof setTimeout> }>({});
   const landing = useRef<{ kind: string; timer: ReturnType<typeof setTimeout> | undefined } | null>(null);
   const thumps = useRef<number | undefined>(undefined);
+  /** What they're doing on the page now, and how he hears of it. */
+  const latest = useRef(around);
+  latest.current = around;
+  const showing = useRef<(() => void) | null>(null);
 
   /** Tells him what happened, and gets how he is. */
   function ask(message: Record<string, unknown>): Poo {
@@ -98,8 +102,9 @@ export function usePoo(owner: string | undefined, isAlone: boolean, kind: () => 
     const show = () => {
       if (document.visibilityState !== "visible") return;
       isOn.current = true;
-      tell({ type: "show", name: owner, kind: kind(), isAlone, isStill: reduced.matches, zone: new Date().getTimezoneOffset() * -60 });
+      tell({ type: "show", name: owner, kind: kind(), isAlone, isStill: reduced.matches, zone: new Date().getTimezoneOffset() * -60, around: latest.current });
     };
+    showing.current = show;
     const leave = () => {
       // Gone mid-turn. The next one starts on the kind this was on.
       land();
@@ -115,12 +120,14 @@ export function usePoo(owner: string | undefined, isAlone: boolean, kind: () => 
     reduced.addEventListener("change", show);
     document.addEventListener("visibilitychange", look);
     return () => {
+      showing.current = null;
       leave();
       sizes.disconnect();
       reduced.removeEventListener("change", show);
       document.removeEventListener("visibilitychange", look);
     };
   }, [owner, isAlone]);
+  useEffect(() => showing.current?.(), [around]);
 
   return {
     says, sayings, spoken, canvas, tell,

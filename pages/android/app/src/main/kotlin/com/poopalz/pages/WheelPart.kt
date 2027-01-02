@@ -1,5 +1,6 @@
 package com.poopalz.pages
 
+import android.graphics.Paint
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -43,10 +44,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -93,7 +98,7 @@ import kotlinx.coroutines.launch
 /** `App.Wheel` in pages/parts/App.Wheel.json. */
 @Composable
 internal fun OuroScreenPart.WheelPart() = Wheel(
-    words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), props["prompt"] as? String, props["poo"] as? String, props["alone"] == true, Modifier.focusRequester(focus),
+    words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), props["prompt"] as? String, props["poo"] as? String, props["alone"] == true, props["around"] as? String, Modifier.focusRequester(focus),
     onPick = { send("pick", mapOf("option" to it)) }, onSend = { send("send") },
 )
 
@@ -240,14 +245,14 @@ private class Turner(private val options: List<String>, chosen: String, private 
 @Composable
 private fun Wheel(
     label: String, options: List<String>, names: List<String>, marks: List<String>, tags: List<String>, fills: List<String>, chosen: String, action: String, prompt: String?,
-    poo: String?, alone: Boolean, modifier: Modifier, onPick: (String) -> Unit, onSend: () -> Unit,
+    poo: String?, alone: Boolean, around: String?, modifier: Modifier, onPick: (String) -> Unit, onSend: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val turner = remember(options) { Turner(options, chosen, scope) }
     turner.reduced = Ouro.look.reduceMotion
     turner.waits = prompt != null
     turner.onPick = onPick
-    val stage = if (poo == null) null else rememberPoo(poo, alone) { turner.kind() }
+    val stage = if (poo == null) null else rememberPoo(poo, alone, around) { turner.kind() }
     turner.poo = stage
     val send by rememberUpdatedState(onSend)
     LaunchedEffect(turner, chosen) { turner.hear(chosen) }
@@ -423,6 +428,15 @@ private fun Middle(mark: String, tag: String, action: String, prompt: String?, i
                     cubicTo(x(11.6f), y(-113.4f), x(30.6f), y(-106.3f), x(61.1f), y(-84.1f))
                     close()
                 }
+                // Modifier.shadow would be a disc's, without the point.
+                val lifted = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL_AND_STROKE
+                    strokeWidth = 6 * one
+                    strokeJoin = Paint.Join.ROUND
+                    color = cream.toArgb()
+                    setShadowLayer(9.dp.toPx(), 0f, 3.dp.toPx(), 0x2E000000)
+                }
+                drawIntoCanvas { it.nativeCanvas.drawPath(drop.asAndroidPath(), lifted) }
                 drawPath(drop, teal)
                 drawPath(drop, if (focused) ring else cream, style = Stroke(6 * one, join = StrokeJoin.Round))
             })
