@@ -78,6 +78,12 @@ import UIKit
 
     private func time(at date: Date? = nil) -> Double { ran + (isPosing ? 0 : max(0, since.map((date ?? now()).timeIntervalSince) ?? 0)) }
 
+    /// Which day it is. Always the same one while he's posing.
+    var day: Int {
+        let calendar = Calendar.current
+        return isPosing ? 0 : calendar.dateComponents([.day], from: calendar.startOfDay(for: .distantPast), to: now()).day ?? 0
+    }
+
     /// `points` is how many each of its hundred gets.
     func frame(at date: Date, points: Double) -> Show.Frame {
         let hour = Calendar.current.component(.hour, from: date)
@@ -230,7 +236,11 @@ import UIKit
     /// The ring is turning, this fast in degrees a second.
     func turn(to kind: PooType, speed: Double, clockwise: Bool, by degrees: Double = 0) {
         turned = speed > 2 ? time() : nil
-        act { $0.turn(at: $1, to: kind, speed: speed, clockwise: clockwise, by: degrees) }
+        let day = day
+        act {
+            $0.today = day
+            $0.turn(at: $1, to: kind, speed: speed, clockwise: clockwise, by: degrees)
+        }
     }
 
     /// It has stopped on this one.

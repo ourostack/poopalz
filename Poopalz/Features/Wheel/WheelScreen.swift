@@ -428,7 +428,7 @@ struct WheelScreen: View {
     private var opening: Show.Opening {
         let now = Date.now, calendar = Calendar.current
         var opening = Show.Opening(name: ShowStage.short(model.displayName ?? "pal"), hour: show.isPosing ? 12 : calendar.component(.hour, from: now),
-                                   day: show.isPosing ? 0 : calendar.dateComponents([.day], from: calendar.startOfDay(for: .distantPast), to: now).day ?? 0)
+                                   day: show.day)
         (opening.isFirst, opening.isAlone, opening.isOffline) = (model.log.count == 0, model.isAlone, model.offline)
         if isAsking { opening.asks = Self.question }
         if posture == .closed, !memory.lid.opened { opening.adds = "Lift the lid. The feed’s in there." }

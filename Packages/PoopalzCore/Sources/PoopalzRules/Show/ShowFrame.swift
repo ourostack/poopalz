@@ -81,6 +81,11 @@ extension Show {
             }
             put("front", kind, q, Art.inFront[kind], stage)
         }
+        // In from the edge and out again the same way, in front so nothing that's tumbling hides him.
+        let colin = colin(t)
+        if colin > 0 {
+            for (i, piece) in Art.colin.enumerated() { items.append(piece.item("colin\(i)", in: stage * .move(62 + 58 * (1 - colin), 79), at: t, still: true)) }
+        }
         let dark = max(isNight ? 0.18 : 0, sleepiness(t) * 0.5)
         if dark > 0 { items.append(.shape(Shape(id: "dark", path: .everywhere, fill: .flat(Color(0x0B1030)), opacity: dark))) }
         fly(t, &items)

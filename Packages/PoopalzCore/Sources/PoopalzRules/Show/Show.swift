@@ -108,7 +108,7 @@ public struct Show: Sendable {
     public mutating func recall(_ earlier: Memory) { memory = memory.after(earlier) }
     /// Counts up each time something lands or is slapped, for a phone to be felt.
     public private(set) var thumps = 0
-    /// Which day it is, for the brush.
+    /// Which day it is, for the brush, in his story and in person.
     public var today = 0
 
     public private(set) var kind = PooType.goodOl
@@ -141,6 +141,8 @@ public struct Show: Sendable {
     private var held: Who?
     private var shouted = -9.0, dizzyUntil = 0.0
     private var hasShownOutfit = false, hasBrush = false
+    /// When Colin, the toilet brush, is there to be seen, and whether this fling has had its chance of him.
+    private var colin: (at: Double, until: Double)?, isFlung = false
     private var missed: String?
     /// What he's asked, while he waits for the answer.
     var question: String?
@@ -173,6 +175,13 @@ public struct Show: Sendable {
     mutating func tells(on day: Int) -> Bool {
         defer { memory.said["outfit.day"] = [day] }
         return memory.said["outfit.day"] != [day]
+    }
+
+    /// If a fling shows him Colin: one in five does, never two in a day, and only while there's room and things may move.
+    private mutating func meetsColin() -> Bool {
+        guard !isStill, guest == nil, friend == nil, memory.said["colin.day"]?.contains(today) != true, chance() < 0.2 else { return false }
+        memory.said["colin.day"] = [today]
+        return true
     }
 
     // MARK: Chance
@@ -286,6 +295,7 @@ public struct Show: Sendable {
         (lastTouch, bore, pokes, held, band, speed) = (t, 0, [], nil, 0, 0)
         (question, hint, smackAt) = (nil, nil, nil)
         (hasShownOutfit, hasToured, hasBrush) = (false, false, memory.brushDay != today)
+        (colin, isFlung) = (nil, false)
         (me.pulled, me.doing, me.from, me.looking, me.shift) = (nil, Doing(), nil, nil, nil)
         (tint, props) = (Moving(Self.color(of: kind)), [])
         hush()
@@ -422,6 +432,9 @@ public struct Show: Sendable {
         (self.speed, band) = (speed, now)
         if speed > 1 { direction = clockwise ? 1 : -1 }
         if now > 0 { lastTouch = t }
+        if now <= 2 { isFlung = false }
+        // He's never there once it has stopped, even if a finger stopped it.
+        if now <= 1, let there = colin { colin = (there.at, min(there.until, t)) }
         // Turned slowly, he's each kind as you reach it. Any quicker and he'd never get there. On his way in, that waits for him.
         if now >= 2 { settled = 0 } else if speed < 100, isNew || settled == 0 { settled = max(t, settled) } else if isNew { settled = 0 }
         // Without a move to carry him over, he drops what he's doing to be the next one. Being dizzy still comes first.
@@ -433,6 +446,14 @@ public struct Show: Sendable {
             drop(.visit, .idle)
             let act: Act = now == 4 || was == 4 && now == 3 ? .tumble : .run
             for who in pair where one(who)?.doing.act != act { start(who, act, t + (who == .me ? 0 : 0.13)) }
+            if now == 4, !isFlung {
+                isFlung = true
+                if meetsColin() {
+                    (colin, shouted) = ((t, t + 1), t)
+                    hush()
+                    say(t, Lines.seesBrush, 0.6)
+                }
+            }
             if now >= 3, was < 3, t - shouted > 2.6 {
                 shouted = t
                 hush()
@@ -1312,6 +1333,11 @@ public struct Show: Sendable {
     var heardNow: [Sound] { sounds }
     var flying: [Burst] { bursts }
     var signs: (on: Bool, at: Double) { (hasSign, signAt) }
+    /// How much of Colin is in view, from 0 to 1.
+    func colin(_ t: Double) -> Double {
+        guard let colin, !isStill, guest == nil else { return 0 }
+        return min(Self.ease((t - colin.at) / 0.12), 1 - Self.ease((t - colin.until) / 0.15))
+    }
     func sleepiness(_ t: Double) -> Double { phase == .asleep ? Self.ease((t - asleepAt - 1) / 1.2) : 0 }
 
     /// Nothing's going on but breathing and blinking, so it can be drawn less often.
