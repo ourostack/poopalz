@@ -4,7 +4,7 @@ name: The web app
 # the-toilet.yml so that a change to the server doesn't bring a Mac and an Android phone with it.
 on:
   pull_request:
-    paths: [sites/app/**, api/**, Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, "!pages/android/**", "!pages/iphone/**", .github/workflows/web-app.yml]
+    paths: [sites/app/**, api/**, Packages/PoopalzPages/**, Packages/PoopalzLog/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, "!pages/android/**", "!pages/iphone/**", .github/workflows/web-app.yml]
 
 permissions:
   contents: read
