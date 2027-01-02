@@ -97,7 +97,7 @@ struct RealPals {
     private var jobs = 0
     private var changing = "", listing = "", lookingMeUp = "", lookingUp = ""
     private var wantsList = false, wantsMe = false
-    private var invite: String?
+    private var invite: String?, inviteAsked = ""
 
     init() { kept = (nil, nil, false) }
 
@@ -131,11 +131,13 @@ struct RealPals {
     mutating func lookUp(_ code: String) { invite = code }
 
     mutating func change(_ change: PalChange, from button: String) {
-        guard !changes.contains(where: { $0.change.about == change.about }) else { return }
-        if case .findable(let on, _) = change {
+        if case .findable(let on, isQuiet: false) = change, !changes.contains(where: { $0.change == change }) {
             // Off is kept until it works, so nothing older turns it back on. One that fails to turn on leaves what you left on.
             if !on { send(findable: false) } else if findableToSend == false { send(findable: nil) }
-        }
+            // An older try that's on its way ends first, and what they press goes after it.
+            let first = isChanging ? 1 : 0
+            changes = changes.prefix(first) + changes.dropFirst(first).filter { $0.change.about != change.about }
+        } else if changes.contains(where: { $0.change.about == change.about }) { return }
         changes.append((change, button))
     }
 
@@ -213,8 +215,8 @@ struct RealPals {
             return ask(\.changing, first.change.work(token: token))
         }
         if let code = invite {
-            invite = nil
-            return ask(\.lookingUp, .request("GET", "/v1/invites/\(code)", token: token), of: code)
+            (invite, inviteAsked) = (nil, code)
+            return ask(\.lookingUp, .request("GET", "/v1/invites/\(code)", token: token))
         }
         if wantsList {
             wantsList = false
@@ -228,9 +230,9 @@ struct RealPals {
     }
 
     /// Only the newest of each kind counts, so the answer to an older one changes nothing.
-    private mutating func ask(_ kind: WritableKeyPath<RealPals, String>, _ work: Job.Work, of code: String = "") -> Job {
+    private mutating func ask(_ kind: WritableKeyPath<RealPals, String>, _ work: Job.Work) -> Job {
         jobs += 1
-        self[keyPath: kind] = "pals-\(jobs)-\(code)"
+        self[keyPath: kind] = "pals-\(jobs)"
         return Job(id: self[keyPath: kind], work: work)
     }
 
@@ -247,7 +249,7 @@ struct RealPals {
             isSignedOut = outcome.isSignedOut
             take(account: outcome.read(Value.self))
         case lookingUp:
-            return .inviter(String(id.split(separator: "-").last ?? ""), outcome)
+            return .inviter(inviteAsked, outcome)
         case changing:
             return changed(outcome)
         default:

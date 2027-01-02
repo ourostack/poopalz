@@ -107,10 +107,29 @@ struct RealPalsTests {
         #expect(again.phone["poopalz.findableToSend.SAM"] == nil && again.words.contains("Turn on") && again.prop("pals-news", "title") == nil)
     }
 
+    @Test func aNoStandsWhileAnOlderYesIsStillOnItsWay() throws {
+        var it = try opened(["poopalz.findableToSend.SAM": .flag(true)])
+        #expect(it.requests == ["PATCH /v1/me"])
+        let older = it.job
+        try it.press("pals-findable-turn")
+        #expect(it.phone["poopalz.findableToSend.SAM"] == .flag(false))
+        try it.answer(200, Self.account, to: older)
+        #expect(it.requests.last == "PATCH /v1/me" && it.requests.filter { $0 == "PATCH /v1/me" }.count == 2)
+        #expect(try it.sent()["findable"] == .flag(false) && it.phone["poopalz.findableToSend.SAM"] == .flag(false))
+    }
+
+    @Test func yourOwnInviteIsIgnoredAndABrokenOneIsDead() throws {
+        let own = try opened(link: "pals?invite=abc")
+        #expect(own.requests == ["GET /v1/pals"] && own.phone["poopalz.pendingInvite"] == nil)
+        var broken = try opened(link: "pals?invite=old-code")
+        try broken.answer(404, #"{"error":{"code":"invite_not_found","message":"No."}}"#)
+        #expect(broken.words.contains("This invite has gone down the drain"))
+    }
+
     @Test func anInviteIsKeptUntilItsAnswered() throws {
         var it = try opened(link: "pals?invite=zed42")
         #expect(it.requests == ["GET /v1/invites/zed42"] && it.phone["poopalz.pendingInvite"] == "zed42")
-        try it.answer(200, #"{"name":"Zed","handle":"zed"}"#)
+        try it.answer(200, #"{"from":{"name":"Zed","handle":"zed"}}"#)
         #expect(it.words.contains("Zed (@zed) sent you their link. You'll each know when the other one goes."))
         var dead = it
         try it.answer(200, Self.list)

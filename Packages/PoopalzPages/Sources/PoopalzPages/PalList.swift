@@ -341,7 +341,7 @@ struct PalList: Page {
 
     /// An invite's link. Nothing could have a code that isn't one.
     private mutating func opened(_ invite: String?) {
-        guard invite == nil || invite != code else { return }
+        guard invite == nil || invite != (real.isReal ? real.code : code) else { return }
         (news, say, inviteIsDead) = (nil, nil, false)
         guard let invite else { return died(offer?.code) }
         offered(invite)
@@ -358,7 +358,8 @@ struct PalList: Page {
     private mutating func heardWhoInvited(_ code: String, _ outcome: Outcome) {
         guard offer?.code == code else { return }
         if outcome.refusal?.code == Self.unknownInvite { return died(code) }
-        offer?.from = outcome.read(RealPals.Inviter.self)
+        struct Answer: Decodable { var from: RealPals.Inviter }
+        offer?.from = outcome.read(Answer.self)?.from
         offer?.isShown = true
     }
 
