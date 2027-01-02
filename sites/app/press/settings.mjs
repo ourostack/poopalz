@@ -3,8 +3,6 @@ export default async function ({ page, see, picture }) {
   await page.goto("/settings");
   await see("Your log, your business");
   await picture();
-  await press("Turn off reports");
-  await page.getByRole("button", { name: "Turn on reports" }).waitFor();
   await press("Turn off backup");
   await see("Stop backing up?");
   await picture("question");
