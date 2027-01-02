@@ -6,7 +6,7 @@ name: Deploy the web app
 on:
   push:
     branches: [main]
-    paths: [sites/app/**, Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, "!pages/android/**", "!pages/iphone/**", .github/workflows/deploy-web-app.yml]
+    paths: [sites/app/**, Packages/PoopalzPages/**, Packages/PoopalzLog/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, "!pages/android/**", "!pages/iphone/**", .github/workflows/deploy-web-app.yml]
   workflow_dispatch:
 
 permissions:

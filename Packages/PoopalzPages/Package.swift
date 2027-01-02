@@ -12,11 +12,13 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../PoopalzCore"),
+        .package(path: "../PoopalzLog"),
         .package(url: "https://github.com/ourostack/app-services", exact: "0.5.0"),
     ],
     targets: [
         .target(name: "PoopalzPages", dependencies: [
             .product(name: "PoopalzRules", package: "PoopalzCore"),
+            .product(name: "Locks", package: "PoopalzLog"),
             .product(name: "AccountRules", package: "app-services"),
         ], plugins: ["ListPages"]),
         .executableTarget(name: "PageList"),

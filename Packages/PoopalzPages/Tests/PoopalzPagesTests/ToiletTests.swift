@@ -4,22 +4,24 @@ import Testing
 @testable import PoopalzPages
 
 @Suite struct ToiletTests {
-    let start = 1_800_000_000_000
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let me = PersonRef(id: "me", name: "You"), maya = PersonRef(id: "maya", name: "Maya")
 
     @Test func aReactionIsSentAndTakenBack() throws {
-        var brain = Brain()
-        #expect(try words(&brain, message("start")).prefix(6) == ["Felix", "dropped a stanky one · 6 minutes ago", "😷", "“Open a window. Open them all.”", "🥣 Felix's inner bowl: only pals they picked", "Type 6, in a hurry"])
-        #expect(try words(&brain, press(after: 1))[8...9] == ["🙌 You, Maya", "Take back 🙌"])
-        #expect(try words(&brain, press(after: 2))[8...9] == ["🙌 Maya", "React 🙌"])
+        var app = try FakeHost("toilet")
+        #expect(said(app).prefix(6) == ["Felix", "dropped a stanky one · 6 minutes ago", "😷", "“Open a window. Open them all.”", "🥣 Felix's inner bowl: only pals they picked", "Type 6, in a hurry"])
+        try app.press("d1-react")
+        #expect(said(app)[8...9] == ["🙌 You, Maya", "Take back 🙌"])
+        try app.press("d1-react")
+        #expect(said(app)[8...9] == ["🙌 Maya", "React 🙌"])
     }
 
     @Test func theTimeMovesOnWhenAskedTo() throws {
-        var brain = Brain()
-        let wakeAt = try #require(try reply(&brain, message("start"))["wakeAt"] as? Int)
-        #expect(wakeAt == start + 60_000)
-        #expect(try words(&brain, message("wake", after: 60))[1] == "dropped a stanky one · 7 minutes ago")
+        var app = try FakeHost("toilet")
+        #expect(app.wakeAt == app.now + 60_000)
+        app.now += 60_000
+        try app.tell(["type": "wake"])
+        #expect(said(app)[1] == "dropped a stanky one · 7 minutes ago")
     }
 
     @Test(arguments: ["🔥", Chosen(picture: "one")])
@@ -138,29 +140,13 @@ import Testing
         #expect(Set(all).count == all.count)
     }
 
-    private func message(_ type: String, after seconds: Int = 0) -> String {
-        #"{"v":2,"type":"\#(type)","now":\#(start + seconds * 1000)\#(type == "start" ? #","link":"https://app.poopalz.com/toilet""# : "")}"#
-    }
-
-    private func press(after seconds: Int) -> String {
-        #"{"v":2,"type":"event","id":"d1-react","event":"press","now":\#(start + seconds * 1000)}"#
-    }
-
-    private func reply(_ brain: inout Brain, _ message: String) throws -> [String: Any] {
-        let answer = try brain.reply(to: Data(message.utf8))
-        return try #require(try JSONSerialization.jsonObject(with: answer) as? [String: Any])
-    }
-
-    private func words(_ brain: inout Brain, _ message: String) throws -> [String] {
-        func said(_ node: [String: Any]) -> [String] {
+    /// What's on the page, after the frame's tabs.
+    private func said(_ app: FakeHost) -> [String] {
+        func all(_ node: [String: Any]) -> [String] {
             let props = node["props"] as? [String: Any]
-            let own = [props?["title"], props?["description"], props?["text"], props?["label"]].compactMap { $0 as? String }
-            return own + (node["children"] as? [[String: Any]] ?? []).flatMap(said)
+            return ["title", "description", "text", "label"].compactMap { props?[$0] as? String } + (node["children"] as? [[String: Any]] ?? []).flatMap(all)
         }
-        let answer = try reply(&brain, message)
-        // After the frame's tabs.
-        let page = try #require((answer["tree"] as? [String: Any])?["children"] as? [[String: Any]])
-        return said(try #require(page.last))
+        return (app.tree["children"] as? [[String: Any]])?.last.map(all) ?? []
     }
 
     private func holding(_ item: FeedItem) -> Toilet { Toilet(items: [item], me: me, calendar: Calendar(identifier: .gregorian)) }

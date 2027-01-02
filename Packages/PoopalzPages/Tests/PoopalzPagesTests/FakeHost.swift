@@ -17,7 +17,7 @@ struct FakeHost {
     var last: [String: Any] = [:]
     var tree: [String: Any] = [:]
     var job: Asked?
-    /// Every request so far, also one whose answer no page waits for.
+    /// Every request so far but the counts, also one whose answer no page waits for.
     private(set) var requests: [String] = []
     /// What was counted. Our server never gets it.
     private(set) var counted: [String] = []
@@ -27,6 +27,8 @@ struct FakeHost {
     var keys: [String: Data] = [:], files: [String: Data] = [:]
     /// The settings, keys and files it won't let go of or read.
     var locked: Set<String> = []
+    /// It has no room for another key.
+    var isFull = false
     var hasExport = false
     /// iOS has a copy of the drops waiting to go.
     var hasDropsAsleep = false
@@ -91,9 +93,10 @@ struct FakeHost {
         job = nil
         for asked in jobs {
             let input = try #require(asked["input"] as? [String: Any]), id = try #require(asked["id"] as? String), kind = try #require(asked["kind"] as? String)
-            if let url = input["url"] as? String { requests.append("\(input["method"] as? String ?? "GET") \(url.replacingOccurrences(of: "https://api.poopalz.com", with: ""))") }
             if (input["url"] as? String)?.hasSuffix("/v1/events") == true, let body = input["body"] as? Int {
                 counted.append(try #require(JSONDecoder().decode([String: String].self, from: reply.bytes[body])["name"]))
+            } else if let url = input["url"] as? String {
+                requests.append("\(input["method"] as? String ?? "GET") \(url.replacingOccurrences(of: "https://api.poopalz.com", with: ""))")
             }
             // Answering this one may bring others, but the first that waits for the test stays the one.
             let first = job
@@ -136,6 +139,7 @@ struct FakeHost {
             phone[name] = try JSONDecoder().decode(Value.self, from: json)
         case "setting-delete": return phone.removeValue(forKey: name) == nil ? failed("missing") : done()
         case "key-read": return keys[name].map { done(0, [$0]) } ?? failed("missing")
+        case "key-write" where isFull: return failed("full")
         case "key-write": keys[name] = try #require(sent)
         case "key-delete": return keys.removeValue(forKey: name) == nil ? failed("missing") : done()
         case "file-read": return files[name].map { done(0, [$0]) } ?? failed("missing")
