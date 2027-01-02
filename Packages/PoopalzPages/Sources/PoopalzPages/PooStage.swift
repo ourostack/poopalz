@@ -167,7 +167,11 @@ public struct PooStage: Sendable {
             keep()
             (ran, since, left, turned, state.next) = (time(now), nil, now, nil, nil)
         case .turn(let kind, let by, let speed):
-            act(now) { $0.turn(at: $1, to: kind, speed: max(2, abs(speed)), clockwise: speed >= 0, by: by) }
+            let day = clock(now).day
+            act(now) {
+                $0.today = day
+                $0.turn(at: $1, to: kind, speed: max(2, abs(speed)), clockwise: speed >= 0, by: by)
+            }
             turned = abs(speed) > 2 ? time(now) : nil
         case .land(let kind):
             turned = nil

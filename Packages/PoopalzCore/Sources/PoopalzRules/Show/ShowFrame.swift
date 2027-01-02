@@ -67,6 +67,11 @@ extension Show {
             items.append(.shape(Shape(id: "sign", path: Self.card, fill: .flat(Color(0xFCF5EB)), stroke: Stroke(color: Color(0xFCF5EB), width: 8), transform: at, opacity: signed)))
             items.append(.text(Text(id: "sign.words", text: "BACK IN 5", size: 16, color: Color(0x71421D), transform: at * .move(0, -6), opacity: signed)))
         }
+        // In from the edge and out again the same way.
+        let colin = colin(t)
+        if colin > 0 {
+            for (i, piece) in Art.colin.enumerated() { items.append(piece.item("colin\(i)", in: stage * .move(72 + 50 * (1 - colin), 72), at: t, still: true)) }
+        }
         // Yours stands in front, unless he's enormous, and then for as long as any of that is to be seen.
         let mine = figures(me, t), others = [guest, friend].compactMap { $0 }.flatMap { figures($0, t) }
         for f in mine.filter({ $0.h > 150 }) + others + mine.filter({ $0.h <= 150 }) {

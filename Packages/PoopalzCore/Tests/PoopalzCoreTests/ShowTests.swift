@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import PoopalzRules
 
@@ -514,6 +515,80 @@ struct ShowTests {
             for i in 0..<120 { show.tick(at: Double(i) / 10); if let now = show.said(at: Double(i) / 10)?.text, now != said.last { said.append(now) } }
             #expect(said.count >= (alone ? 2 : 3))
             #expect(!alone || !said.contains(where: Show.Lines.quiet.contains))
+        }
+    }
+
+    private func isColin(in show: Show, at t: Double) -> Bool {
+        show.frame(at: t).items.contains { item in
+            guard case .shape(let shape) = item else { return false }
+            return shape.id.hasPrefix("colin")
+        }
+    }
+
+    /// A hard fling that slows the way the wheel does, and when Colin was there to be seen.
+    private func fling(_ show: inout Show, from start: Double) -> [Double] {
+        var seen: [Double] = [], speed = 1800.0, t = start
+        while speed > 20 {
+            show.turn(at: t, to: .coffee, speed: speed, clockwise: true, by: speed / 30)
+            show.tick(at: t)
+            if isColin(in: show, at: t) {
+                seen.append(t)
+                #expect(show.said(at: t)?.text == Show.Lines.seesBrush)
+            }
+            (t, speed) = (t + 1.0 / 30, speed * pow(0.18, 1.0 / 30))
+        }
+        show.turn(at: t, to: .beer, speed: 0, clockwise: true)
+        show.land(at: t)
+        run(&show, to: t + 0.2)
+        #expect(!isColin(in: show, at: t + 0.2))
+        return seen
+    }
+
+    private func flung(_ seed: Int, still: Bool = false, memory: Show.Memory = .init()) -> Show {
+        var show = Show(seed: seed, isStill: still, memory: memory)
+        show.today = 7
+        show.enter(at: 0, saying: "Hi")
+        run(&show, to: 5)
+        return show
+    }
+
+    @Test func aHardFlingMeetsColinAboutOneTimeInFive() {
+        var met = 0
+        for seed in 1...1000 {
+            var show = flung(seed)
+            let seen = fling(&show, from: 5)
+            guard let first = seen.first, let last = seen.last else { continue }
+            met += 1
+            #expect((0.8...1.3).contains(last - first), "seed \(seed)")
+        }
+        #expect((150...250).contains(met), "\(met) of 1000")
+    }
+
+    @Test func colinNeverComesTwiceInADay() throws {
+        for seed in 1...20 {
+            var show = flung(seed), met = 0
+            for i in 1...40 { met += fling(&show, from: Double(i) * 10).isEmpty ? 0 : 1 }
+            #expect(met == 1, "seed \(seed)")
+            // Shut and opened again the same day, and then the next day.
+            let memory = try JSONDecoder().decode(Show.Memory.self, from: JSONEncoder().encode(show.memory))
+            show = flung(seed + 100, memory: memory)
+            for i in 1...40 { #expect(fling(&show, from: Double(i) * 10).isEmpty) }
+            show.today = 8
+            met = 0
+            for i in 41...80 { met += fling(&show, from: Double(i) * 10).isEmpty ? 0 : 1 }
+            #expect(met == 1, "seed \(seed), the next day")
+        }
+    }
+
+    @Test func colinStaysAwayFromVisitorsAndWithReduceMotion() {
+        for seed in 1...100 {
+            var still = flung(seed, still: true)
+            #expect(fling(&still, from: 5).isEmpty)
+            var visited = flung(seed)
+            visited.visit(at: 5, [pal("Sam")])
+            run(&visited, to: 9)
+            #expect(visited.guest != nil)
+            #expect(fling(&visited, from: 9).isEmpty)
         }
     }
 

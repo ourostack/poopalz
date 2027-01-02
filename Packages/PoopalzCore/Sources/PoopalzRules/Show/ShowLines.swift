@@ -459,11 +459,13 @@ extension Show {
             "{n}’s one bruises easily.",
             "He’s shy. {n} isn’t.",
         ]
+        /// What he shouts when Colin really is there, and sometimes when he isn't.
+        static let seesBrush = "I CAN SEE THE BRUSH!"
         static let fly = [
             "Wheeeeee!",
             "WAAAAAAH!",
             "Not again not again not agaaain!",
-            "I CAN SEE THE BRUSH!",
+            seesBrush,
             "FASTER! No! FASTER!",
         ]
         static let run = [
