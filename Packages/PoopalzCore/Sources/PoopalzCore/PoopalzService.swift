@@ -276,7 +276,7 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     public func signOut(apnsToken: String?) async throws {
-        _ = try await raw("DELETE", "/v1/session" + (apnsToken.map { "?device=\($0)" } ?? ""))
+        _ = try await raw("DELETE", "/v1/session", query: apnsToken.map { [URLQueryItem(name: "device", value: $0)] } ?? [])
         tokens.setToken(nil)
     }
 
