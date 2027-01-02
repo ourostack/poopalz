@@ -38,8 +38,16 @@ const REPORT_KEYS = [
   "exceptionType", "signal", "exceptionCode", "terminationReason", "hangDurationMilliseconds", "frames",
 ];
 
-/** All an Android or a web report may say besides its kind, its ID and what its error and its frames are called. */
-const PLAIN_KEYS = ["environment", "appVersion", "buildNumber", "osVersion", "deviceModel", "timestampBegin", "timestampEnd"];
+/** What an Android or a web report may say besides its kind, its ID and what its error and its frames are called. */
+const PLAIN_SHAPES: Record<string, RegExp> = {
+  environment: /^[a-z]{1,20}$/,
+  appVersion: /^[\w.+-]{1,80}$/,
+  buildNumber: /^[\w.+-]{1,80}$/,
+  osVersion: /^[\w .,:()+-]{1,80}$/,
+  deviceModel: /^[\w .,:()+-]{1,80}$/,
+  timestampBegin: /^\d{4}-\d\d-\d\dT[\d:.]{8,12}Z$/,
+  timestampEnd: /^\d{4}-\d\d-\d\dT[\d:.]{8,12}Z$/,
+};
 
 /**
  * Whether an Android or a web report says only where the code stopped. An error's own message can quote what somebody typed, and
@@ -50,12 +58,12 @@ function saysOnlyWhere(report: Record<string, unknown>): boolean {
   const isCount = (value: unknown) => value === undefined || (Number.isSafeInteger(value) && (value as number) >= 0);
   const fits = (value: unknown, shape: RegExp) => value === undefined || (typeof value === "string" && shape.test(value));
   return fits(exceptionType, /^[\w.$]{1,200}$/) && isCount(signal) && isCount(hangDurationMilliseconds)
-    && Object.entries(rest).every(([key, value]) => PLAIN_KEYS.includes(key) && fits(value, /^[\w .,:()+-]{1,80}$/))
+    && Object.entries(rest).every(([key, value]) => Object.hasOwn(PLAIN_SHAPES, key) && fits(value, PLAIN_SHAPES[key]!))
     && Array.isArray(frames) && frames.length <= 64 && frames.every((frame) => {
       if (typeof frame !== "object" || frame === null || Array.isArray(frame)) return false;
       const { function: name, file, buildId, line, column, offset, ...more } = frame as Record<string, unknown>;
       return Object.keys(more).length === 0 && [line, column, offset].every(isCount) && fits(file, /^[\w.$+-]{1,200}$/) && fits(buildId, /^[\w-]{1,80}$/)
-        && fits(name, /^(?!.*:\/\/)[^\n]{1,300}$/);
+        && fits(name, /^(?!.*: )[^/#\r\n\u2028\u2029]{1,300}$/);
     });
 }
 
