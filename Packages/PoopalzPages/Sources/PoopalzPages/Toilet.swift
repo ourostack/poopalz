@@ -26,14 +26,12 @@ struct Toilet: Page {
         let said = (item.words.map { "“\($0)”" } ?? item.ourLine).map { [Node("Text", "\(item.id)-said", ["text": .text($0)])] } ?? []
         let poo = Node("Text", "\(item.id)-poo", ["text": .text(item.chosen.emoji)])
         let react = Node("Screen.Button", Self.reactID(item), ["label": .text((mine ? "Take back " : "React ") + Self.cheer.emoji)])
-        var props: [String: Prop] = [
+        // The button goes under the words, because after them it squeezes them on a phone.
+        return Node("Screen.Item", item.id, [
             "title": .text(item.mine ? "You" : item.from.name),
             "description": "dropped \(item.type.one) · \(timeAgo(item.at, now: now, calendar: calendar))",
             "variant": "outline", "mediaSize": "icon", "media": .text(poo.id),
-        ]
-        // Reactions are for pals' poos.
-        if !item.mine { props["actions"] = .list([react.id]) }
-        return Node("Screen.Item", item.id, props, [poo] + said + badges + (item.mine ? [] : [react]))
+        ], [poo] + said + badges + (item.mine ? [] : [react]))
     }
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
