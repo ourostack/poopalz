@@ -613,6 +613,65 @@ import Testing
         #expect(try news(wheel) == ["Kim"] && phone["poopalz.showTold"] == nil)
     }
 
+    // MARK: On the cover of a shut iPhone Duo
+
+    @Test func aShutDuoShowsTheNewestDropAndATapOpensTheFeed() throws {
+        var phone: [String: Value] = [:], wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(said("drop-newest", wheel) == nil)
+        wheel.isFoldedShut = true
+        #expect(said("drop-newest", wheel) == "Felix dropped a stanky one · 6 minutes ago")
+        #expect(wheel.nextChange(after: now) == now.addingTimeInterval(60) && said("drop-newest", wheel, after: 60)?.hasSuffix("7 minutes ago") == true)
+        press("drop-newest", &wheel)
+        #expect(wheel.takeGo() == .open("toilet"))
+        wheel.isFoldedShut = false
+        #expect(said("drop-newest", wheel) == nil)
+    }
+
+    @Test func shuttingItAsksWhoHasBeenSince() {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        wheel.isFoldedShut = true
+        let asked = shown(&wheel)
+        // Neither somebody made up nor a second look while it's finding out who you are.
+        #expect(said("drop-newest", wheel) == nil && folded(&wheel) == nil)
+        serve(asked, &wheel, &phone, server: kimAndLee, feed: feed(item("lee", 1500), item("kim", 20, kind: "warning"), item("riley", 10, mine: true)))
+        #expect(said("drop-newest", wheel)?.hasPrefix("You dropped ") == true)
+        serve(folded(&wheel), &wheel, &phone, feed: feed(item("kim", 2), item("riley", 10, mine: true)))
+        #expect(said("drop-newest", wheel) == "Kim dropped a stanky one · 2 minutes ago")
+        // What it had stays when there's no signal.
+        serve(folded(&wheel), &wheel, &phone)
+        #expect(said("drop-newest", wheel) != nil)
+        wheel.isFoldedShut = false
+        #expect(folded(&wheel) == nil)
+    }
+
+    /// An idea and the question about pings come first, and how yours was unless a pal has been since.
+    @Test func oneThingAtATimeShowsOnAShutDuo() {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        wheel.isFoldedShut = true
+        phone["pings"] = "neverAsked"
+        func shows() -> [String] { ["drop-idea", "drop-pings-question", "drop-newest", "drop-how"].filter { said($0, wheel) != nil } }
+        func look(_ feed: String, idea: Value = .nothing) { serve(wheel.hear(Event(id: "drop", name: "shown", value: idea), now: now), &wheel, &phone, server: kimAndLee, feed: feed) }
+        drop(&wheel, &phone)
+        look(feed(item("kim", 30)))
+        #expect(shows() == ["drop-pings-question"])
+        look(feed(item("kim", 30)), idea: .fields(["idea": "new"]))
+        #expect(shows() == ["drop-idea"])
+        _ = wheel.hear(Event(id: "ideas", name: "returned"), now: now)
+        phone["pings"] = "on"
+        look(feed(item("kim", 30)))
+        #expect(shows() == ["drop-how"])
+        look(feed(item("riley", 0, mine: true), item("kim", 30)))
+        #expect(shows() == ["drop-how"])
+        look(feed(item("kim", 0), item("riley", 0.1, mine: true)))
+        #expect(shows() == ["drop-newest"])
+        look(feed(item("riley", 0, mine: true)))
+        serve(wheel.hear(Event(id: "how", name: "returned"), now: now), &wheel, &phone, feed: feed(item("riley", 0, mine: true)))
+        #expect(shows() == ["drop-newest"])
+    }
+
+    private func folded(_ wheel: inout Wheel) -> Job? { wheel.hear(Event(id: "drop", name: "folded"), now: now) }
+
     private func answered(_ body: String) -> Outcome { .value(.fields(["status": .number(200), "body": .number(0)]), bytes: [Data(body.utf8)]) }
 
     /// Sends one and comes back from its loo.

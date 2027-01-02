@@ -52,7 +52,22 @@ targets:
     sources: [Tests]
     dependencies:
       - target: Pages
+  # Only an iPhone Duo folds, so these have a scheme of their own (.github/workflows/pages-duo.yml).
+  DuoTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Duo, Tests/Fresh.swift]
+    dependencies:
+      - target: Pages
+      - package: OuroUIApple
+        product: OuroHXTesting
 schemes:
+  Duo:
+    build:
+      targets:
+        Pages: all
+    test:
+      targets: [DuoTests]
   Pages:
     build:
       targets:
