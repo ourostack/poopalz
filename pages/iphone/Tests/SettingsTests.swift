@@ -27,6 +27,13 @@ import XCTest
         see(app.staticTexts["A nudge while you scroll"])
         press("Back")
         see(app.staticTexts["Your log, your business"])
+        // Nobody is signed in here, so our server hears nothing.
+        press("Sign out")
+        see(app.staticTexts["Sign out?"])
+        // A button that has just turned into another one does nothing for a second.
+        Thread.sleep(forTimeInterval: 1.2)
+        press("Sign out")
+        see(app.staticTexts["Who goes there?"])
         app.open(URL(string: "poopalz-pages://open/settings?show=sources")!)
         see(app.staticTexts["Where our health facts come from"])
         picture("\(look)-sources")

@@ -20,6 +20,10 @@ export default async function ({ page, see, picture }) {
   await see("Only on iPhone");
   await press("Back");
   await see("Your log, your business");
+  await press("Sign out");
+  await see("Sign out?");
+  await press("Sign out");
+  await see("Who goes there?");
   await page.goto("/settings?show=sources");
   await see("Where our health facts come from");
   await see("USPSTF: colorectal cancer screening");

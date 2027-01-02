@@ -141,6 +141,7 @@ struct Wheel: Page {
         if YouAndPals.isMine(id) {
             let next = mine.answer(id, outcome)
             takeMine()
+            if mine.isSignedOut { go = Leaving.go(.ended) }
             guard isComingUp, !mine.isReading else { return next }
             isComingUp = false
             return keep() ?? pushAsking.shown() ?? mine.fetch()

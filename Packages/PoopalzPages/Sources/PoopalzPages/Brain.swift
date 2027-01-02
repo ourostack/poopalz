@@ -60,6 +60,9 @@ public struct Brain {
     private var jobs = 0
     /// Those a page dealt with in this message, also when it closed by doing so.
     private var errandsDone: [String] = []
+    /// One that came while somebody's things were being erased, which a new page would have stopped halfway. It opens after.
+    private var held: URL?
+    private var isErasing: Bool { (open.last?.page as? Leaving)?.isErasing == true }
 
     private let find: @Sendable (String, Value, Date) -> (any Page)?
 
@@ -77,12 +80,12 @@ public struct Brain {
         let newest = opened
         var bytes: [Data] = []
         var written: [Job.Written] = []
-        if message.type == "start" { (open, working) = ([], [:]) }
+        if message.type == "start" { (open, working, held) = ([], [:], nil) }
         // A link's path names the page it opens, whether it started the app or came later. One that is open already stays as
         // it is, with what was typed in it.
-        let link = (message.type == "device" && message.change == "link" ? message.value?.text : message.link).flatMap { URL(string: $0) }
-        let asked = link.map { String($0.path.dropFirst()) }, tab = asked.flatMap(Frame.Tab.init(page:))
-        if let tab { choose(tab, under: open.count, now: now) } else if let asked, asked != open.last?.name ?? "" { start(asked, now: now) }
+        var link = (message.type == "device" && message.change == "link" ? message.value?.text : message.link).flatMap { URL(string: $0) }
+        if isErasing, let late = link { (held, link) = (late, nil) }
+        follow(link, now: now)
         if open.isEmpty { start(Pages.first, now: now) }
 
         var job: Job?
@@ -103,11 +106,15 @@ public struct Brain {
         }
 
         if at < open.count { settle(job, at, &written, &bytes, now: now) }
+        if !isErasing, let late = held {
+            (link, held) = (late, nil)
+            follow(late, now: now)
+        }
         let top = open.count - 1
         open[top].page.passed(now: now)
         if let go = open[top].page.takeGo() { self.go(go, from: top, &written, &bytes, now: now) }
         // A link that named no page leaves the one that's open as it was.
-        let reached = tab != nil || asked == open[open.count - 1].name
+        let reached = link.map { Self.name(in: $0) }.map { Frame.Tab(page: $0) != nil || $0 == open[open.count - 1].name } ?? false
         var shown = newest, said = reached ? Self.said(by: link) : .nothing
         if reached { shown = min(shown, open[open.count - 1].number - 1) }
         if message.state == "foreground" {
@@ -196,6 +203,13 @@ public struct Brain {
             guard let said else { return }
             tell("news", id: said.name, saying: said.news, except: said.by, &written, &bytes, now: now)
         }
+    }
+
+    private static func name(in link: URL) -> String { String(link.path.dropFirst()) }
+
+    private mutating func follow(_ link: URL?, now: Date) {
+        guard let asked = link.map(Self.name) else { return }
+        if let tab = Frame.Tab(page: asked) { choose(tab, under: open.count, now: now) } else if asked != open.last?.name ?? "" { start(asked, now: now) }
     }
 
     /// What a link says after its `?`, each by its name.

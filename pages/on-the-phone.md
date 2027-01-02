@@ -17,9 +17,9 @@ All in `Library/Application Support/Poopalz/`. The folder is marked to stay out 
 | Name | What it is | Format | Read by | Shared pages |
 | --- | --- | --- | --- | --- |
 | `gut-log.json` | The private log of the account in `poopalz.logOwner`, the first to sign in here. Before anybody has, nobody's. | `GutLog`, as in [LOG-FORMAT.md](../api/LOG-FORMAT.md#the-log), text dates | `SavedLog`, `GutLogFile` | Yes |
-| `gut-log-<account id>.json` | Everybody else's log. **The owner of `gut-log.json` can have one too:** builds up to 27 could leave their log here, and today's app joins the two when they sign in. | The same | The same. It finds them by listing the folder. | Yes, if the account is known. It can't list the folder. |
+| `gut-log-<account id>.json` | Everybody else's log. **The owner of `gut-log.json` can have one too:** builds up to 27 could leave their log here, and today's app joins the two when they sign in. | The same | The same. It finds them by listing the folder. | Yes |
 | `loose-gut-log.json` | Poos logged while nobody was signed in, once `gut-log.json` was somebody's | The same | The same | Yes |
-| `<any of those>.damaged-<UUID>` | A log that couldn't be read, moved aside so it's never written over | Whatever was there | Nothing reads it. It goes when its log is deleted. | No: it can't list the folder |
+| `<any of those>.damaged-<UUID>` | A log that couldn't be read, moved aside so it's never written over | Whatever was there | Nothing reads it. It goes when its log is deleted. | Only to delete it, with its log |
 | `outbox-<account id>.json` | Drops one account hasn't sent yet | `Outbox`: `items` of `OutboxDrop`, text dates | `OutboxFile`. It finds them by listing the folder. | Yes, if the account is known |
 | `outbox.json` | The same for nobody yet, or from a build that kept one for the whole phone. It joins the next person's. | The same | `OutboxFile` | Yes |
 | `pictures/<log entry id>.jpg` | The private picture of one poo, at most 1600 pixels on its longest side. iOS keeps it locked while the phone is. | JPEG | `PrivatePictures` | Yes. Without `protectFiles(in: "pictures")`, one it saves is open after the first unlock, which is weaker. |

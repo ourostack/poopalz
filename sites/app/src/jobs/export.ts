@@ -8,7 +8,8 @@ interface Line { text: string; x: number; y: number; size: number; bold: boolean
 type Export =
   | { do: "times"; at: number[] }
   | { do: "csv"; name: string; text: string }
-  | { do: "pdf"; name: string; width: number; height: number; pages: Line[][] };
+  | { do: "pdf"; name: string; width: number; height: number; pages: Line[][] }
+  | { do: "forget" };
 
 export const exportJob: PageJob = async (input: Export) => ({ result: await answer(input) });
 
@@ -17,6 +18,8 @@ async function answer(input: Export): Promise<{ value: unknown } | { error: "can
     if (input.do === "times") return { value: times(input.at) };
     if (input.do === "csv") return await share(new File([input.text], input.name, { type: "text/csv" }));
     if (input.do === "pdf") return await share(new File([pdf(input.pages, input.width, input.height)], input.name, { type: "application/pdf" }));
+    // The browser has the file by now, and nothing is kept here.
+    if (input.do === "forget") return { value: null };
     return { error: "unsupported" };
   } catch {
     return { error: "refused" };

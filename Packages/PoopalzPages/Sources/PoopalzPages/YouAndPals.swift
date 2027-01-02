@@ -9,7 +9,7 @@ import PoopalzRules
 /// and returns the job each gives back. What the phone has comes first. Then the page asks for `fetch`, when it has nothing
 /// quicker to do, because our server can take a while.
 ///
-/// It only reads. The iPhone app saved all of it: the account and the last pals it heard of as data settings, and the token as a key.
+/// It only reads. First run saved the account and the token, as the iPhone app does. The last pals heard of are the iPhone app's.
 struct YouAndPals {
     struct You: Decodable, Equatable { var id, name: String }
 
@@ -26,6 +26,8 @@ struct YouAndPals {
     private(set) var knowsAll = false
     /// The phone still has something to say.
     private(set) var isReading = false
+    /// Our server doesn't know them any more, or this phone has no token of theirs, so the page goes to `Leaving`.
+    private(set) var isSignedOut = false
 
     private enum Step: String, CaseIterable { case account, kept, token, pals }
     /// Each look has its own, so a late answer to an older one, maybe about somebody else, changes nothing.
@@ -36,7 +38,7 @@ struct YouAndPals {
 
     /// Looks again, because somebody may have signed in or out, or made a pal, since.
     mutating func shown() -> Job {
-        (round, isReading, token) = (round + 1, true, nil)
+        (round, isReading, isSignedOut, token) = (round + 1, true, false, nil)
         return ask(.account)
     }
 
@@ -53,11 +55,12 @@ struct YouAndPals {
             return ask(.token)
         case .token:
             isReading = false
-            if case .value(let value, let bytes) = outcome, let place = value.number.flatMap({ Int(exactly: $0) }), bytes.indices.contains(place) {
-                token = String(data: bytes[place], encoding: .utf8)
-            }
+            token = outcome.kept.flatMap { String(data: $0, encoding: .utf8) }
+            // As on a new phone: its backup has the account, and the token never leaves the old one.
+            if case .you = who { isSignedOut = outcome == .failed("missing") }
         case .pals:
             struct List: Decodable { var pals: [PersonRef] }
+            isSignedOut = outcome.isSignedOut
             if let list = outcome.read(List.self) { (pals, knowsAll) = (list.pals, true) }
         }
         return nil
@@ -71,13 +74,7 @@ struct YouAndPals {
     }
 
     private mutating func take(account outcome: Outcome) {
-        /// The iPhone app has nobody signed in when there are no `signIns`, or when it can't make the account out.
-        struct Account: Decodable { var signIns: [String]? }
-        let now: Who = switch outcome {
-        case .value(let value, _): value.kept(Account.self)?.signIns?.isEmpty == false ? value.kept(You.self).map(Who.you) ?? .nobody : .nobody
-        case .failed("missing"), .failed("damaged"), .failed("unsupported"): .nobody
-        default: who == .nobody ? .unclear : who
-        }
+        let said = Who(account: outcome), now = said == .unclear && who != .nobody ? who : said
         if now.id != who.id { (pals, knowsAll) = ([], false) }
         who = now
     }
@@ -86,22 +83,26 @@ struct YouAndPals {
 
     private func ask(_ step: Step) -> Job {
         let (kind, key) = switch step {
-        case .account: ("setting-read", "poopalz.account")
+        case .account: ("setting-read", SavedAccount.account)
         case .kept: ("setting-read", "poopalz.pals")
-        case .token, .pals: ("key-read", "api-token")
+        case .token, .pals: ("key-read", SavedAccount.token)
         }
         return Job(id: id(step), work: .ask(kind: kind, input: .fields(["key": .text(key)])))
     }
 }
 
 extension YouAndPals.Who {
+    /// By what the phone has for `SavedAccount.account`. The iPhone app has nobody signed in when there are no `signIns`, or when it can't
+    /// make the account out.
+    init(account outcome: Outcome) {
+        struct Account: Decodable { var signIns: [String]? }
+        self = switch outcome {
+        case .value(let value, _): value.kept(Account.self)?.signIns?.isEmpty == false ? value.kept(YouAndPals.You.self).map(Self.you) ?? .nobody : .nobody
+        case .failed("missing"), .failed("damaged"), .failed("unsupported"): .nobody
+        default: .unclear
+        }
+    }
+
     /// Your account's, when you're signed in.
     var id: String? { if case .you(let you) = self { you.id } else { nil } }
-}
-
-extension Value {
-    /// What a setting that was saved as JSON data says. The host reads data as `{"$bytes": "<base64>"}`.
-    fileprivate func kept<Saved: Decodable>(_ type: Saved.Type) -> Saved? {
-        self["$bytes"]?.text.flatMap { Data(base64Encoded: $0) }.flatMap { try? JSONDecoder().decode(type, from: $0) }
-    }
 }
