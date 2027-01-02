@@ -90,12 +90,15 @@ struct RealFeed {
             case (nil, nil): break
             }
         }
-        for at in all.indices {
-            guard let mine = reactions[all[at].id] else { continue }
-            all[at].reactions.removeAll { $0.from.id == me.id }
-            if let now = mine.now { all[at].reactions.append(now) }
-        }
+        for (drop, mine) in reactions { set(mine.now, on: drop, in: &all) }
         return all
+    }
+
+    /// Your one reaction on a drop, or none.
+    private func set(_ reaction: Reaction?, on drop: String, in items: inout [FeedItem]) {
+        guard let at = items.firstIndex(where: { $0.id == drop }) else { return }
+        items[at].reactions.removeAll { $0.from.id == me.id }
+        if let reaction { items[at].reactions.append(reaction) }
     }
 
     /// Those from before the oldest drop here wait for its page.
@@ -113,8 +116,8 @@ struct RealFeed {
     var isAll: Bool { hasLoaded && nextBefore == nil }
     var isGettingOlder: Bool { wantsOlder }
     var isLooking: Bool { wantsLook || looking != nil || mine.isReading }
-    /// Yours that our server doesn't have yet, by what the page calls them.
-    var waiting: Set<String> { Set(owns.filter { $0.isLate && $0.kind != nil }.map { $0.id ?? $0.visit }) }
+    /// Yours that our server doesn't have as they are now, by either name, as a row goes by our server's only once the list has it.
+    var waiting: Set<String> { Set(owns.filter { $0.isLate && $0.kind != nil }.flatMap { [$0.visit, $0.id].compactMap(\.self) }) }
     /// The device's own clock, as a UTC calendar reads it.
     func asUTC(_ date: Date) -> Date { clock.asUTC(date) }
 
@@ -139,7 +142,7 @@ struct RealFeed {
     mutating func older() { wantsOlder = true }
 
     /// When to try again what didn't go.
-    func nextWork() -> Date? { owns.contains { !$0.isSettled } ? retryAt : nil }
+    func nextWork() -> Date? { mine.token != nil && owns.contains { !$0.isSettled } ? retryAt : nil }
 
     mutating func react(to drop: String, with emoji: Chosen, now: Date) {
         trouble = nil
@@ -218,8 +221,11 @@ struct RealFeed {
     }
 
     private mutating func ask(before: String?, _ token: String) -> Job {
-        // What's settled by now is in this answer.
-        reactions = reactions.filter { $0.value.state != .settled }
+        // A list asked for from now on has what's settled. Until it's here, and if it never comes, what's on the page has it too.
+        for (drop, mine) in reactions where mine.state == .settled {
+            set(mine.now, on: drop, in: &found)
+            reactions[drop] = nil
+        }
         if before == nil { listed = Set(owns.filter(\.isSettled).map(\.visit)) }
         return look(before.map(Looking.older) ?? .feed, .request("GET", "/v1/feed?limit=\(Self.pageSize)" + (before.map { "&before=\($0)" } ?? ""), token: token))
     }
@@ -244,7 +250,7 @@ struct RealFeed {
             return send(.reaction(drop, emoji), .request("POST", "/v1/drops/\(drop)/reactions", token: token, body: try? JSONEncoder().encode(body)))
         }
         guard retryAt.map({ $0 <= now }) ?? true, let at = owns.firstIndex(where: { !$0.isSettled }) else { return nil }
-        owns[at].wasTried = true
+        (owns[at].wasTried, retryAt) = (true, nil)
         let own = owns[at]
         guard let kind = own.kind else { return send(.drop(own.visit, nil), .request("DELETE", "/v1/drops/\(own.key)", token: token)) }
         var body: [String: Value] = ["type": .text(kind.rawValue), "to": "all", "clientId": .text(own.key), "at": .text(JSONEncoder.poopalz.written(own.at)), "too": .text(own.too)]

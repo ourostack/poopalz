@@ -78,7 +78,7 @@ export default async function ({ page, wrong, see, picture }) {
     if (pathname === "/v1/feed") await holding;
     const json = {
       "/v1/pals": { pals: [{ ...maya, since: ago(3 * 1440 + 60) }, { ...felix, since: ago(40 * 1440) }] },
-      "/v1/feed": searchParams.has("before") ? { items: older, nextBefore: null } : { items: first, nextBefore: `${ago(130)}_b` },
+      "/v1/feed": searchParams.get("before")?.endsWith("_b") ? { items: older, nextBefore: null } : { items: first, nextBefore: `${ago(130)}_b` },
       "/v1/bowl": { mine: [], pals: {} },
     }[pathname] ?? {};
     await route.fulfill({ headers, json });
@@ -100,16 +100,20 @@ export default async function ({ page, wrong, see, picture }) {
   await see("You and Maya");
   await picture("older");
 
+  const reached = async (request) => {
+    for (let tries = 0; !asked.includes(request); tries++) {
+      if (tries > 100) throw new Error(`${request} never reached our server`);
+      await new Promise((done) => setTimeout(done, 50));
+    }
+  };
   // Our server gets this phone's half of a new key, made in the browser.
-  for (let tries = 0; !asked.includes("PUT /v1/bowl/key"); tries++) {
-    if (tries > 100) throw new Error("No key for the inner bowl reached our server");
-    await new Promise((done) => setTimeout(done, 50));
-  }
+  await reached("PUT /v1/bowl/key");
 
   const react = page.getByRole("button", { name: "React 🙌" }).first();
   await react.click();
   await see("🙌 You");
   await page.getByRole("button", { name: "Take back 🙌" }).click();
+  await reached("DELETE /v1/drops/a/reactions");
   online = false;
   await react.click();
   await see("Couldn’t send that reaction");

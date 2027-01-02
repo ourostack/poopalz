@@ -26,6 +26,7 @@ struct Toilet: Page {
     private var go: Go?
     /// What our server and the phone say, in place of anything made up. Nobody signed in leaves the made-up ones.
     private var feed: RealFeed?
+    private var isMadeUp = false
     /// The drop a notification brought you to. It stays news for as long as the page is open.
     private var tapped: String?
     private var focus: String?, say: String?
@@ -147,13 +148,14 @@ struct Toilet: Page {
     private mutating func take(now: Date) {
         guard let was = feed, let who = was.who else { return }
         if who == .nobody {
-            if me.id != Self.madeUpID {
+            if !isMadeUp {
                 self = .madeUp(now: now)
                 feed = was
             }
             return
         }
         if me.id != who.id { (tapped, joining, joined, joins) = (nil, nil, [], [:]) }
+        isMadeUp = false
         (items, duos, innerBowls, me) = (was.items, was.duos, was.innerBowls, was.me)
         if was.isSignedOut { go = Leaving.go(.ended) }
         if let found = feed?.takeFound() {
@@ -285,7 +287,7 @@ extension Toilet {
     /// Made-up pals, for a phone with nobody signed in.
     static func madeUp(now: Date) -> Toilet {
         let felix = PersonRef(id: "felix", name: "Felix"), maya = PersonRef(id: "maya", name: "Maya"), me = PersonRef(id: madeUpID, name: "Sam")
-        return Toilet(items: [
+        var page = Toilet(items: [
             FeedItem(id: "d1", from: felix, type: .stanky, at: now.addingTimeInterval(-6 * 60), mine: false,
                      reactions: [Reaction(from: maya, emoji: "🙌", at: now.addingTimeInterval(-5 * 60))],
                      words: "Open a window. Open them all.", here: true),
@@ -294,5 +296,7 @@ extension Toilet {
                      ourLine: "🤏 Sam did a small one. It counts! 💩"),
         ], me: me, calendar: DeviceClock.calendar, duos: [Duo(pal: maya, since: now.addingTimeInterval(-3 * 86400)), Duo(pal: felix, since: now.addingTimeInterval(-40 * 86400))],
             innerBowls: ["d1": "Type 6, in a hurry"])
+        page.isMadeUp = true
+        return page
     }
 }

@@ -185,6 +185,24 @@ import Testing
         #expect(app.prop("a-react", "label") as? String == "Take back 🙌")
     }
 
+    /// An older page says nothing of the drops above it, and a look that fails says nothing at all.
+    @Test func aSentReactionStaysThroughOlderOnesAndAFailedLook() throws {
+        var app = try showing([Self.drop("a", 6)], next: "then_a")
+        try app.press("a-react")
+        try app.answer(201)
+        try app.press("toilet-older")
+        #expect(app.prop("a-react", "label") as? String == "Take back 🙌")
+        try app.answer(200, Self.page([Self.drop("c", 90)]))
+        // The inner bowl.
+        try app.fail("offline")
+        try app.tell(["type": "life", "state": "foreground"])
+        try app.toFeed()
+        #expect(app.prop("a-react", "label") as? String == "Take back 🙌")
+        try app.fail("offline")
+        try app.press("a-react")
+        #expect(app.prop("a-react", "label") as? String == "React 🙌" && app.requests.last == "DELETE /v1/drops/a/reactions")
+    }
+
     // MARK: Your own
 
     private func said(_ kind: PooType?, _ feed: inout RealFeed) { feed.put(kind, as: "a-too-1", too: "a", now: Self.now) }
@@ -236,6 +254,33 @@ import Testing
         #expect(try feed.asks().asks == "DELETE /v1/drops/\(key)")
     }
 
+    @Test func aLandingThatDoesntGetThereWaitsAndIsTriedOnce() throws {
+        var feed = try feed()
+        said(.warning, &feed)
+        _ = feed.answer(try feed.asks().id, .got(#"{"drop":{"id":"mine"}}"#, 201), now: Self.now)
+        said(.spicy, &feed)
+        _ = feed.answer(try feed.asks().id, .failed("offline"), now: Self.now)
+        #expect(feed.items.contains { $0.id == "a-too-1" } && feed.waiting.contains("a-too-1"))
+        // While it's on its way again there's nothing to wake up for.
+        _ = try feed.asks(at: try #require(feed.nextWork()))
+        #expect(feed.nextWork() == nil)
+    }
+
+    @Test func whatWasntSentIsntSentAsSomebodyElse() throws {
+        var feed = try feed()
+        said(.spicy, &feed)
+        _ = feed.answer(try feed.asks().id, .failed("offline"), now: Self.now)
+        feed.react(to: "a", with: Chosen("🙌"), now: Self.now)
+        let pat = Value.fields(["$bytes": .text(Data(#"{"id":"PAT","name":"Pat","signIns":["email"]}"#.utf8).base64EncodedString())])
+        var job: Job? = feed.shown(seeking: nil)
+        for outcome in [.value(pat, bytes: []), .failed("missing"), .value(.number(0), bytes: [Data("pats".utf8)])] as [Outcome] {
+            job = feed.answer(try #require(job).id, outcome, now: Self.now)
+        }
+        #expect(feed.who?.id == "PAT" && feed.items.isEmpty && feed.waiting.isEmpty && feed.nextWork() == nil)
+        try feed.looksAgain([Self.drop("a", 6)], job)
+        #expect(feed.items.map(\.id) == ["a"] && feed.items[0].reactions.isEmpty && !feed.hasJoined("a"))
+    }
+
     @Test func oneOurServerWontTakeGoesAndSaysSo() throws {
         var feed = try feed()
         said(.spicy, &feed)
@@ -279,6 +324,14 @@ import Testing
         #expect(later.job == nil && later.prop("a-bowl-words", "text") as? String == Self.shown.words)
     }
 
+    @Test func aKeyThePhoneCantKeepIsNeverSent() throws {
+        var app = try asked()
+        app.isFull = true
+        try app.answer(200, Self.page([Self.drop("a", 6)]))
+        try app.answer(200, #"{"mine":[],"pals":{}}"#)
+        #expect(app.job == nil && !app.requests.contains("PUT /v1/bowl/key"))
+    }
+
     @Test func aKeyThePhoneWontGiveUpIsNeverReplaced() throws {
         var app = try asked()
         app.phone["poopalz.bowl.SAM"] = .list(["k"])
@@ -305,9 +358,9 @@ private extension RealFeed {
     }
 
     /// Looks again, and the server sends these.
-    mutating func looksAgain(_ items: [FeedItem]) throws {
+    mutating func looksAgain(_ items: [FeedItem], _ begun: Job? = nil) throws {
         let now = RealFeedTests.now
-        var job = again(now: now)
+        var job = begun ?? again(now: now)
         for outcome in [.failed("unsupported"), .got(RealFeedTests.pals), .got(try RealFeedTests.page(items)), .failed("offline")] as [Outcome] {
             job = answer(try #require(job).id, outcome, now: now)
         }

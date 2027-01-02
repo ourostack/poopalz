@@ -25,6 +25,8 @@ struct FakeHost {
     var keys: [String: Data] = [:], files: [String: Data] = [:]
     /// The settings, keys and files it won't let go of or read.
     var locked: Set<String> = []
+    /// It has no room for another key.
+    var isFull = false
     var hasExport = false
     /// iOS has a copy of the drops waiting to go.
     var hasDropsAsleep = false
@@ -129,6 +131,7 @@ struct FakeHost {
             phone[name] = try JSONDecoder().decode(Value.self, from: json)
         case "setting-delete": return phone.removeValue(forKey: name) == nil ? failed("missing") : done()
         case "key-read": return keys[name].map { done(0, [$0]) } ?? failed("missing")
+        case "key-write" where isFull: return failed("full")
         case "key-write": keys[name] = try #require(sent)
         case "key-delete": return keys.removeValue(forKey: name) == nil ? failed("missing") : done()
         case "file-read": return files[name].map { done(0, [$0]) } ?? failed("missing")
