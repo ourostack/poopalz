@@ -8,6 +8,7 @@ import Testing
 
     @Test func theLogSaysWhatTheAppSaysAboutIt() {
         let words = words(Me(given: .nothing, now: now))
+        #expect(find("me-pal", in: Me(given: .nothing, now: now).page(now: now))?.props["pose"] == "proud")
         for said in ["💩 16", "🔥 5", "See all 16 drops", "5 drops this week, about your usual.", "Mostly on the loose side this week, where you're usually in the comfy middle.",
                      "This week: 0 hard, 1 middle, 4 loose", "Your usual: 0 hard, 11 middle, 0 loose",
                      "You noted blood recently.", "Source: NIDDK: symptoms and causes of GI bleeding",
@@ -22,6 +23,7 @@ import Testing
         serve(&phone, page.hear(Event(id: "me", name: "shown", value: .fields(["show": "empty"])), now: now), &page)
         let words = words(page)
         #expect(words.contains("💩 0") && words.contains("🔥 0") && words.contains { $0.hasPrefix("Drop your first one") })
+        #expect(find("me-pal", in: page.page(now: now))?.props["pose"] == "stand")
         for gone in ["Your 2026", "Worth getting checked", "Badges"] { #expect(!words.contains(gone)) }
         #expect(!words.contains { $0.hasPrefix("See ") })
         #expect(find("me-export", in: page.page(now: now))?.props["disabled"] == .flag(true))

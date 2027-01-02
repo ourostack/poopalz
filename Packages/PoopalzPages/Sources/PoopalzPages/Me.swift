@@ -112,7 +112,8 @@ struct Me: Page {
     private var profile: Node {
         let you = isMadeUp ? YouAndPals.You(id: "", name: madeUpName, handle: madeUpHandle) : yours.you
         let name = you?.name ?? (yours.state == .unread ? "You" : nil)
-        return card("profile", (name.map { [heading("name", $0, level: 2)] } ?? []) + (you?.handle.map { [words("handle", "@\($0)")] } ?? []) + [
+        let pal = Node("App.Pal", "me-pal", ["pose": (log?.count ?? 0) > 0 ? "proud" : "stand", "size": "sm"])
+        return card("profile", [pal] + (name.map { [heading("name", $0, level: 2)] } ?? []) + (you?.handle.map { [words("handle", "@\($0)")] } ?? []) + [
             // "Edit profile" (`me-edit`) goes beside it once the kits draw `Screen.TextField`. Until then its page wouldn't show.
             button("settings", "Settings", "soft"),
         ])
