@@ -7,8 +7,12 @@ import PoopalzRules
 
 /// Your log: everything you've dropped, for you only, newest first under each day.
 struct LogBook: Page {
-    /// Nil when the one this was given can't be read. Somebody else's made-up log would be worse than none.
-    private(set) var log: GutLog?
+    /// What it shows with nobody signed in. Nil when the one this was given can't be read.
+    private var madeUp: GutLog?
+    private var yours = YourLog()
+    /// What to say once the phone has saved a change, and the poo it added.
+    private var saving: (poo: UUID, words: String)?
+    private var isUnsaved = false
     /// How many pals you have, who could see one you add.
     private let pals: Int
     private var clock = DeviceClock()
@@ -19,9 +23,15 @@ struct LogBook: Page {
     private var focus: String?
     private var go: Go?
 
-    /// `log` is the log as it's saved. Without one it has a made-up log.
+    /// Nil while there's none to show. Somebody else's log, or a made-up one, would be worse than none.
+    var log: GutLog? { isMadeUp ? madeUp : yours.log }
+
+    /// How'd it go? still shows a made-up poo, and a delete there reaches no pals, so a real one can't be opened in it yet.
+    private var isMadeUp: Bool { yours.state == .nobody }
+
+    /// `log` is a made-up log as it would be saved, for when nobody is signed in. Without one it has its own.
     init(given: Value, now: Date) {
-        log = given["log"].map { try? JSONDecoder.poopalz.decode(GutLog.self, from: JSONEncoder().encode($0)) } ?? Self.madeUp(now: now)
+        madeUp = given["log"].map { try? JSONDecoder.poopalz.decode(GutLog.self, from: JSONEncoder().encode($0)) } ?? Self.nobodys(now: now)
         pals = given["pals"]?.number.flatMap { Int(exactly: $0) } ?? 2
     }
 
@@ -29,20 +39,20 @@ struct LogBook: Page {
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
-        case ("shown", _): if let log { return clock.ask(about: log.entries.map(\.at) + DeviceClock.weekAhead(of: now)) }
-        case ("returned", "earlier"): add(event.value, now: now)
+        case ("shown", _), ("press", "log-retry"): return yours.shown()
+        case ("returned", "earlier"): return add(event.value, now: now)
         case ("returned", "how"):
             guard let id = opened else { break }
             (opened, focus) = (nil, Self.id(id))
-            if event.value["deleted"]?.flag == true {
-                log?.remove(id, now: now)
-                (say, focus) = ("Deleted from your log.", "log-add")
+            if event.value["deleted"]?.flag == true, isMadeUp {
+                madeUp?.remove(id, now: now)
+                (focus, say) = ("log-add", "Deleted from your log.")
             }
         case ("press", "log-add"):
             news = nil
-            go = .open("earlier", given: .fields(["pals": .number(Double(pals))]))
+            go = .open("earlier", given: .fields(["pals": .number(isMadeUp ? Double(pals) : 0)]))
         case ("press", let id):
-            guard let entry = log?.entries.first(where: { Self.id($0.id) == id }) else { break }
+            guard isMadeUp, let entry = log?.entries.first(where: { Self.id($0.id) == id }) else { break }
             (news, opened) = (nil, entry.id)
             let saved = try? JSONDecoder().decode(Value.self, from: JSONEncoder.poopalz.encode(entry))
             go = .open("how", given: .fields(["asking": .flag(false), "entry": saved ?? .nothing]))
@@ -51,21 +61,50 @@ struct LogBook: Page {
         return nil
     }
 
-    private mutating func add(_ said: Value, now: Date) {
+    private mutating func add(_ said: Value, now: Date) -> Job? {
         focus = "log-add"
-        guard let kind = said["kind"]?.text.flatMap(PooType.init), let ms = said["at"]?.number else { return }
+        guard let kind = said["kind"]?.text.flatMap(PooType.init), let ms = said["at"]?.number else { return nil }
         let at = min(Date(timeIntervalSince1970: ms / 1000), now)
-        // Nothing is sent from here yet, so one your pals would see has a made-up drop.
-        let entry = GutLogEntry(type: kind, at: at, dropID: said["pals"]?.flag == true ? "made-up" : nil)
-        log?.add(entry)
+        // Nothing is sent from here yet, so a made-up one your pals would see has a made-up drop.
+        let entry = GutLogEntry(type: kind, at: at, dropID: isMadeUp && said["pals"]?.flag == true ? "made-up" : nil)
         if let minutes = said["minutes"]?.number { clock.note(minutes, at: entry.at) }
-        news = "Added to \(clock.title(of: at, asOf: now))"
-        say = news
+        saving = (entry.id, "Added to \(clock.title(of: at, asOf: now))")
+        if isMadeUp {
+            madeUp?.add(entry)
+            tell()
+            return nil
+        }
+        let job = yours.change { $0.add(entry) }
+        if job == nil, !yours.isBusy { tell() }
+        return job
     }
 
+    /// Says how the last change went, now that the phone has it or couldn't save it.
+    private mutating func tell() {
+        let wasUnsaved = isUnsaved
+        isUnsaved = yours.isUnsaved
+        if isUnsaved {
+            if !wasUnsaved || saving != nil { say = "Not saved. \(Self.unsaved)" }
+            return
+        }
+        guard let done = saving else { return }
+        saving = nil
+        // It isn't there when somebody else has signed in meanwhile.
+        guard log?.entries.contains(where: { $0.id == done.poo }) == true else { return }
+        (news, say) = (done.words, done.words)
+    }
+
+    private static let unsaved = "Your phone couldn’t save your log. Free up some space, then tap “Try again” before you leave this page."
+
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
-        clock.answer(id, outcome)
-        return nil
+        guard YourLog.isMine(id) else {
+            clock.answer(id, outcome)
+            return nil
+        }
+        if let next = yours.answer(id, outcome) { return next }
+        guard !yours.isBusy else { return nil }
+        tell()
+        return log.map { clock.ask(about: $0.entries.map(\.at) + DeviceClock.weekAhead(of: now)) }
     }
 
     mutating func takeSay() -> String? {
@@ -92,15 +131,18 @@ struct LogBook: Page {
         Node("Stack", "log", ["gap": "medium"], [
             Node("Screen.Button", "back", ["label": "Back", "variant": "plain"]),
             Node("Heading", "log-title", ["text": "Your log", "level": 1]),
-        ] + (log.map { list($0, now: now) } ?? [Node("Alert", "log-unread", ["title": "Your log can’t be read right now.", "text": "Nothing in it has been changed. Go back and try again.", "tone": "warning"])]))
+        ] + (log.map { list($0, now: now) } ?? (yours.state == .reading ? [] : [Node("Alert", "log-unread", ["title": "Your log can’t be read right now.", "text": "Nothing in it has been changed. Go back and try again.", "tone": "warning"])])))
     }
 
     private func list(_ log: GutLog, now: Date) -> [Node] {
         let isPrivate = "Your log is private. Poopalz can't read it."
         let top = [
-            Node("Text", "log-private", ["text": .text(log.entries.isEmpty ? isPrivate : "\(isPrivate) Tap “How it went” to say more about one."), "tone": "muted"]),
+            Node("Text", "log-private", ["text": .text(log.entries.isEmpty || !isMadeUp ? isPrivate : "\(isPrivate) Tap “How it went” to say more about one."), "tone": "muted"]),
             Node("Screen.Button", "log-add", ["label": "Add one from earlier", "variant": "soft"]),
-        ] + (news.map { [Node("Alert", "log-news", ["title": .text($0), "tone": "success"])] } ?? [])
+        ] + (isUnsaved ? [
+            Node("Alert", "log-unsaved", ["title": "Not saved", "text": .text(Self.unsaved), "tone": "warning"]),
+            Node("Screen.Button", "log-retry", ["label": "Try again", "variant": "outline", "size": "sm"]),
+        ] : []) + (news.map { [Node("Alert", "log-news", ["title": .text($0), "tone": "success"])] } ?? [])
         guard !log.entries.isEmpty else {
             return top + [Node("Stack", "log-empty", ["gap": "small"], [
                 Node("Heading", "log-empty-title", ["text": "Nothing logged yet", "level": 2]),
@@ -128,9 +170,9 @@ struct LogBook: Page {
         return Node("Stack", "\(id)-row", ["gap": "small"], [
             Node("Heading", "\(id)-kind", ["text": "\(entry.type.emoji) \(entry.type.name)", "level": 3]),
             Node("Text", "\(id)-when", ["text": .text(when.compactMap(\.self).joined(separator: " · ")), "tone": "muted"]),
-        ] + (details.isEmpty ? [] : [Node("Text", "\(id)-details", ["text": .text(details)])]) + [
+        ] + (details.isEmpty ? [] : [Node("Text", "\(id)-details", ["text": .text(details)])]) + (isMadeUp ? [
             Node("Screen.Button", id, ["label": "How it went", "variant": "outline", "size": "sm"]),
-        ])
+        ] : []))
     }
 
     private func details(of entry: GutLogEntry) -> String {
@@ -143,7 +185,7 @@ struct LogBook: Page {
     private static func id(_ id: UUID) -> String { "log-\(id.uuidString)" }
 
     /// Nobody's.
-    private static func madeUp(now: Date) -> GutLog {
+    private static func nobodys(now: Date) -> GutLog {
         func entry(_ hours: Double, _ type: PooType, _ bristol: BristolType? = nil, _ notices: Set<GutNotice> = [], sent: Bool = true, ate: Set<Food>? = nil) -> GutLogEntry {
             GutLogEntry(type: type, at: now.addingTimeInterval(hours * -3600), bristol: bristol, notices: notices, dropID: sent ? "made-up" : nil, ate: ate)
         }
