@@ -509,6 +509,30 @@ describe("telemetry", () => {
     expect((await call("/v1/diagnostics", { body: { ...report, installId: "abcdefgh" } })).status).toBe(400);
     expect((await call("/v1/diagnostics", { body: { kind: "crash" } })).body.error.code).toBe("invalid_report");
   });
+
+  const fromWeb = { kind: "crash", platform: "web", appVersion: "4ddff0d", osVersion: "iOS 26.2", deviceModel: "Safari 26.2", exceptionType: "TypeError", frames: [{ function: "async Object.react [as onEvent]", file: "index-DzE8fk2a.js", line: 1, column: 48213 }] };
+  const fromAndroid = { kind: "crash", platform: "android", appVersion: "1", buildNumber: "1", osVersion: "16", deviceModel: "Pixel 9 Pro (XL)", timestampEnd: "2027-01-02T08:00:00Z", exceptionType: "java.lang.IllegalStateException", frames: [{ function: "com.poopalz.pages.SwiftBrain.reply", file: "Pages.kt", line: 42 }] };
+  const fromSwift = { kind: "crash", platform: "android", signal: 5, frames: [{ function: "$s12PoopalzPages5BrainV5reply", file: "libPagesDoor.so", offset: 48_213, buildId: "9f2c41d0" }] };
+  const frozen = { kind: "hang", platform: "android", hangDurationMilliseconds: 5000, frames: [] };
+  const send = async (report: object) => call("/v1/diagnostics", { body: { diagnosticId: crypto.randomUUID(), ...report } });
+
+  it.each([["a web page", fromWeb], ["Android", fromAndroid], ["the shared Swift on Android", fromSwift], ["a frozen Android app", frozen]])("keeps a report from %s as it came", async (_, report) => {
+    const diagnosticId = crypto.randomUUID();
+    expect((await send({ diagnosticId, ...report })).status).toBe(202);
+    const kept = await env.DB.prepare("SELECT report FROM diagnostics WHERE id = ?1").bind(diagnosticId).first<string>("report");
+    expect(JSON.parse(kept!)).toEqual({ diagnosticId, ...report });
+  });
+
+  it.each([
+    ["an error's message", { ...fromWeb, exceptionType: "TypeError: Mum says hi" }],
+    ["a page's address", { ...fromWeb, frames: [{ file: "https://app.poopalz.com/#abcd2345" }] }],
+    ["an address in a function's name", { ...fromWeb, frames: [{ function: "at https://app.poopalz.com/#abcd2345" }] }],
+    ["words in a frame", { ...fromAndroid, frames: [{ file: "Pages.kt", message: "Mum says hi" }] }],
+    ["words in a frame's place", { ...fromAndroid, frames: ["Mum says hi"] }],
+    ["why it ended, in words", { ...fromAndroid, terminationReason: "Mum says hi" }],
+  ])("refuses a web or Android report with %s", async (_, report) => {
+    expect((await send(report)).body.error.code).toBe("invalid_report");
+  });
 });
 
 it("a report emails whoever looks after reports, and a plain block doesn't", async () => {
