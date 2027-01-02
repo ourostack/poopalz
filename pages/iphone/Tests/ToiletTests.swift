@@ -19,6 +19,11 @@ import XCTest
         picture("\(look)-reacted")
         press("Take back 🙌")
         see(app.staticTexts["🙌 Maya"])
+        see(app.buttons["Me too!"].firstMatch)
+        app.buttons["Me too!"].firstMatch.tap()
+        press("Never mind")
+        press("Barge in on Felix")
+        see(app.staticTexts["Felix's loo"])
     }
 
     private func see(_ element: XCUIElement) {
