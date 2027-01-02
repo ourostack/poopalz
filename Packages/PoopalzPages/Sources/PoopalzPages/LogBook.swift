@@ -141,7 +141,7 @@ struct LogBook: Page {
     private func list(_ log: GutLog, now: Date) -> [Node] {
         let isPrivate = "Your log is private. Poopalz can't read it."
         let top = [
-            Node("Text", "log-private", ["text": .text(log.entries.isEmpty || isUnsaved ? isPrivate : "\(isPrivate) Tap “How it went” to say more about one."), "tone": "muted"]),
+            Node("Text", "log-private", ["text": .text(log.entries.isEmpty || isUnsaved ? isPrivate : "\(isPrivate) Tap one to say how it went."), "tone": "muted"]),
             Node("Screen.Button", "log-add", ["label": "Add one from earlier", "variant": "soft"]),
         ] + (isUnsaved ? [
             Node("Alert", "log-unsaved", ["title": "Not saved", "text": .text(Self.unsaved), "tone": "warning"]),
@@ -171,12 +171,10 @@ struct LogBook: Page {
         let id = Self.id(entry.id)
         let when: [String?] = [clock.time(of: entry.at), entry.dropID.map { _ in "Sent to pals" }, entry.shown?.isEmpty == false ? "🥣 Shown to your inner bowl" : nil]
         let details = details(of: entry)
-        return Node("Stack", "\(id)-row", ["gap": "small"], [
-            Node("Heading", "\(id)-kind", ["text": "\(entry.type.emoji) \(entry.type.name)", "level": 3]),
-            Node("Text", "\(id)-when", ["text": .text(when.compactMap(\.self).joined(separator: " · ")), "tone": "muted"]),
-        ] + (details.isEmpty ? [] : [Node("Text", "\(id)-details", ["text": .text(details)])]) + (isUnsaved ? [] : [
-            Node("Screen.Button", id, ["label": "How it went", "variant": "outline", "size": "sm"]),
-        ]))
+        return Node("Screen.Item", id, [
+            "title": .text(entry.type.name), "description": .text(when.compactMap(\.self).joined(separator: " · ")), "media": .text("\(id)-emoji"), "mediaSize": "icon",
+            "pressable": .flag(!isUnsaved),
+        ], [Node("Text", "\(id)-emoji", ["text": .text(entry.type.emoji)])] + (details.isEmpty ? [] : [Node("Text", "\(id)-details", ["text": .text(details), "tone": "muted"])]))
     }
 
     private func details(of entry: GutLogEntry) -> String {

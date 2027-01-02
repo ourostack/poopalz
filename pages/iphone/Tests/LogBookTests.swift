@@ -9,7 +9,7 @@ import XCTest
         app.launch()
         app.open(URL(string: "poopalz-pages://open/log")!)
         see(app.staticTexts["Your log"])
-        see(app.staticTexts["🔥 Spicy"])
+        see(app.buttons["Spicy"])
         picture(look)
         press("Add one from earlier")
         see(app.staticTexts["When was it?"])
@@ -24,8 +24,10 @@ import XCTest
         picture("\(look)-picked")
         press("Add it, with #stanky")
         see(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added to '")).firstMatch)
-        see(app.staticTexts["😷 Stanky"])
+        see(app.buttons["Stanky"])
         picture("\(look)-added")
+        press("Stanky")
+        see(app.staticTexts["1 is hard, 4 is smooth, 7 is watery. Tap the closest."])
     }
 
     private func see(_ element: XCUIElement) {
