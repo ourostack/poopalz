@@ -10,6 +10,14 @@ struct Wheel: Page {
     /// What goes in the line: "Sam brought the brass section."
     var name: String
     var pals: [PersonRef]
+    /// Those are all of them. Until then the page names nobody it goes to unless you picked them, and never says you have none.
+    private var knowsAll = true
+    /// Who is signed in, in place of the made-up ones.
+    private var mine = YouAndPals()
+    /// The page has come up, and what it does then waits for who you are.
+    private var isComingUp = false
+    private var who: YouAndPals.Who = .nobody
+    private let madeUp: (name: String, pals: [PersonRef])
 
     private(set) var type = PooType.goodOl
     /// The pals you've picked. Nobody in here means all of them.
@@ -43,9 +51,9 @@ struct Wheel: Page {
     /// When you came back from the loo. Taps meant for it mustn't send another as it goes.
     private var back: Date?
 
-    init(name: String, pals: [PersonRef]) { (self.name, self.pals) = (name, pals) }
+    init(name: String, pals: [PersonRef]) { (self.name, self.pals, madeUp) = (name, pals, (name, pals)) }
 
-    /// Made-up pals, until pages read the real ones.
+    /// Made-up pals, until somebody signs in.
     init(given: Value, now: Date) {
         self.init(name: "Sam", pals: [PersonRef(id: "felix", name: "Felix"), PersonRef(id: "maya", name: "Maya")])
     }
@@ -60,7 +68,8 @@ struct Wheel: Page {
             // The widget's buttons name a kind.
             if let kind = PooType.onTheWheel.first(where: { $0.rawValue == event.value["kind"]?.text }) { type = kind }
             idea = Self.idea(event.value["idea"]?.text) ?? idea
-            return keep() ?? pushAsking.shown()
+            isComingUp = true
+            return mine.shown()
         case ("change", "drop-own"): if let text = event.text, let edit = event.edit { _ = words.take(fitting(text), edit) }
         case ("submit", "drop-own"), ("press", "drop-written"): isWriting = false
         case ("press", "drop-write"): (isWriting, focus) = (true, "drop-own")
@@ -89,7 +98,7 @@ struct Wheel: Page {
     /// It opens your loo, with the next one back at all your pals.
     private mutating func send(_ kind: PooType, now: Date) {
         let own = words.trimmed
-        if !told.isEmpty, !own.isEmpty {
+        if !isToNobody, !own.isEmpty {
             ownWords = Array(([newly(own)] + ownWords.filter { $0.words != own }).prefix(3))
             unsaved.insert(.ownWords)
         } else if kind != .warning {
@@ -98,7 +107,7 @@ struct Wheel: Page {
             unsaved.insert(.lastLines)
         }
         unasked = kind == .warning ? nil : now
-        go = .open("loo", given: .fields(["kind": .text(kind.rawValue), "pals": .number(Double(told.count)), "name": .text(name)]))
+        go = .open("loo", given: .fields(["kind": .text(kind.rawValue), "pals": .number(Double(chosen.isEmpty && !knowsAll ? Loo.everyone : told.count)), "name": .text(name)]))
         (chosen, rolls, isChoosing, isWriting) = ([], 0, false, false)
         words.clear()
     }
@@ -129,7 +138,14 @@ struct Wheel: Page {
 
     /// What can't be read or saved now is tried again the next time you send one or come back to the page.
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
-        guard let kept = Kept(rawValue: id) else { return pushAsking.answer(id, outcome) }
+        if YouAndPals.isMine(id) {
+            let next = mine.answer(id, outcome)
+            takeMine()
+            guard isComingUp, !mine.isReading else { return next }
+            isComingUp = false
+            return keep() ?? pushAsking.shown() ?? mine.fetch()
+        }
+        guard let kept = Kept(rawValue: id) else { return pushAsking.answer(id, outcome) ?? mine.fetch() }
         isAsking = false
         let isSaved = haveRead.contains(kept)
         switch outcome {
@@ -137,10 +153,21 @@ struct Wheel: Page {
         case .failed("missing") where !isSaved, .failed("damaged") where !isSaved: break
         default:
             if isSaved { unsaved.insert(kept) }
-            return pushAsking.shown()
+            return pushAsking.shown() ?? mine.fetch()
         }
         haveRead.insert(kept)
-        return keep() ?? pushAsking.shown()
+        return keep() ?? pushAsking.shown() ?? mine.fetch()
+    }
+
+    private mutating func takeMine() {
+        // Somebody else's picks aren't yours.
+        if mine.who != who, mine.who.id != who.id || mine.who == .unclear { (chosen, isChoosing) = ([], false) }
+        who = mine.who
+        (name, pals, knowsAll) = switch who {
+        case .nobody: (madeUp.name, madeUp.pals, true)
+        case .you(let you): (you.name, mine.pals, mine.knowsAll)
+        case .unclear: ("Your pal", [], false)
+        }
     }
 
     /// What was kept goes behind anything you've sent since.
@@ -179,9 +206,12 @@ struct Wheel: Page {
     /// If the ones you picked have gone, that's nobody, never everybody.
     private var told: [PersonRef] { chosen.isEmpty ? pals : pals.filter { chosen.contains($0.id) } }
 
-    private var who: String {
+    private var isToNobody: Bool { told.isEmpty && (knowsAll || !chosen.isEmpty) }
+
+    private var goesTo: String {
+        if chosen.isEmpty && !knowsAll { return "To all your pals" }
         if pals.isEmpty { return "No pals yet. It still goes in your log." }
-        if told.isEmpty { return "To nobody. It still goes in your log." }
+        if isToNobody { return "To nobody. It still goes in your log." }
         return "To \(chosen.isEmpty && pals.count > 1 ? "all \(pals.count) pals" : names(told))"
     }
 
@@ -196,8 +226,8 @@ struct Wheel: Page {
     func page(now: Date) -> Node {
         Node("Stack", "drop", ["gap": "medium"], [
             Node("Heading", "drop-title", ["text": "Poopalz", "level": 1]),
-            wheelOfKinds("drop-wheel", on: type, action: told.isEmpty ? "Log it" : "Send", poo: name, isAlone: pals.isEmpty, around: around),
-            row("drop-to", [Node("Text", "drop-who", ["text": .text(who), "tone": "muted"])] + (canChoose && !isChoosing ? [choose("Pick who gets it")] : [])),
+            wheelOfKinds("drop-wheel", on: type, action: isToNobody ? "Log it" : "Send", poo: name, isAlone: knowsAll && pals.isEmpty, around: around),
+            row("drop-to", [Node("Text", "drop-who", ["text": .text(goesTo), "tone": "muted"])] + (canChoose && !isChoosing ? [choose("Pick who gets it")] : [])),
         ] + choosing + says + [
             button("drop-brewing", kept("One brewing? \(warns) 🚨"), ["variant": "soft"]),
         ] + last(now: now))
@@ -239,7 +269,7 @@ struct Wheel: Page {
     private static let calendar = Calendar(identifier: .gregorian)
 
     /// With one pal there's nobody else to pick, unless the ones you picked have gone.
-    private var canChoose: Bool { pals.count > 1 || !pals.isEmpty && told.isEmpty }
+    private var canChoose: Bool { pals.count > 1 || !pals.isEmpty && (told.isEmpty || !knowsAll) }
 
     private func choose(_ label: String) -> Node { button("drop-choose", label, ["variant": "outline", "size": "sm"]) }
 
@@ -262,7 +292,7 @@ struct Wheel: Page {
     }
 
     private var says: [Node] {
-        guard !told.isEmpty else { return [] }
+        guard !isToNobody else { return [] }
         let another = button("drop-another", "🎲 Another line", ["variant": "soft", "size": "sm"])
         if isWriting {
             let field = words.props.merging(["label": "Your own words", "placeholder": "Your plumbing, in your words", "clearable": true]) { $1 }
@@ -278,8 +308,8 @@ struct Wheel: Page {
     }
 
     private var warns: String {
-        if told.isEmpty { return "Log it" }
-        return told.count == 1 ? "Warn \(short(told[0].name))" : "Warn them"
+        if isToNobody { return "Log it" }
+        return told.count == 1 && (knowsAll || !chosen.isEmpty) ? "Warn \(short(told[0].name))" : "Warn them"
     }
 
     /// Side by side, or under each other where they don't fit.

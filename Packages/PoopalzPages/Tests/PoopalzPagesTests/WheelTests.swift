@@ -252,19 +252,19 @@ import Testing
         let asked = shown(&wheel)
         press("drop-write", &wheel)
         write("Two", 1, &wheel)
-        #expect(wheel.hear(Event(id: "drop-wheel", name: "send"), now: now) == nil)
+        let early = wheel.hear(Event(id: "drop-wheel", name: "send"), now: now)
         serve(asked, &wheel, &phone)
+        serve(early, &wheel, &phone)
         #expect(phone["poopalz.ownWords"] == .list(["Two", "One", "Three"]))
     }
 
     @Test func whatCannotBeReadIsNeverSavedOver() {
         var phone: [String: Value] = ["poopalz.ownWords": .list(["One"])], wheel = Wheel(name: "Sam", pals: five)
-        let asked = shown(&wheel)
-        #expect(asked != nil && wheel.answer(asked!.id, .failed("locked"), now: now)?.id != asked?.id)
+        serve(shown(&wheel), &wheel, &phone, locked: "poopalz.ownWords")
         press("drop-write", &wheel)
         write("Two", 1, &wheel)
         let again = wheel.hear(Event(id: "drop-wheel", name: "send"), now: now)
-        #expect(again == asked)
+        #expect(again?.work == .ask(kind: "setting-read", input: .fields(["key": "poopalz.ownWords"])))
         serve(again, &wheel, &phone)
         #expect(phone["poopalz.ownWords"] == .list(["Two", "One"]))
     }
@@ -397,6 +397,84 @@ import Testing
         #expect(said("drop-idea", wheel) == nil && said("drop-pings-question", wheel) != nil)
     }
 
+    // MARK: Who is signed in
+
+    /// As today's app saves them: `poopalz.account` and `poopalz.pals` as data, which a phone reads as `$bytes`.
+    private func signedIn(_ id: String = "riley", signIns: String = #"["apple"]"#, kept: String? = nil) -> [String: Value] {
+        func data(_ json: String) -> Value { .fields(["$bytes": .text(Data(json.utf8).base64EncodedString())]) }
+        var phone = ["poopalz.account": data(#"{"findable":false,"handle":"\#(id)","id":"\#(id)","inviteCode":"abc","name":"\#(id.capitalized)","signIns":\#(signIns)}"#), "api-token": "t0ken"]
+        phone["poopalz.pals"] = kept.map(data)
+        return phone
+    }
+    private let kimAndLee = #"{"pals":[{"id":"kim","name":"Kim","since":"2026-12-22T14:05:09.120Z","streak":2},{"id":"lee","name":"Lee"}],"requests":[],"invites":[],"suggestions":[]}"#
+
+    @Test func itsYouAndYourPalsOnceYoureSignedIn() {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee)
+        #expect(said("drop-who", wheel) == "To all 2 pals" && said("drop-line", wheel)?.contains("Riley") == true)
+        press("drop-choose", &wheel)
+        #expect(said("drop-pal-kim", wheel) == "Kim" && said("drop-pal-felix", wheel) == nil)
+    }
+
+    @Test(arguments: [nil, #"[{"id":"kim","name":"Kim","since":"2026-12-22T14:05:09.120Z"}]"#])
+    func untilItKnowsAllYourPalsItNeverSaysYouHaveNoneOrOne(kept: String?) {
+        var phone = signedIn(kept: kept), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(said("drop-who", wheel) == "To all your pals" && said("drop-wheel", wheel, "action") == "Send")
+        #expect(said("drop-brewing", wheel) == "One brewing? Warn them\u{00A0}🚨" && said("drop-line", wheel) != nil)
+        var sending = wheel
+        send(&sending)
+        #expect(sending.takeGo() == .open("loo", given: .fields(["kind": "goodOl", "pals": .number(-1), "name": "Riley"])))
+        press("drop-pal-kim", &wheel)
+        #expect(said("drop-who", wheel) == (kept == nil ? "To all your pals" : "To Kim"))
+        serve(shown(&wheel), &wheel, &phone, server: #"{"pals":[]}"#)
+        #expect(said("drop-who", wheel) == "No pals yet. It still goes in your log.")
+    }
+
+    @Test func aServerThatCannotBeReachedTakesNoPalsAway() {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee)
+        serve(shown(&wheel), &wheel, &phone)
+        press("drop-pal-kim", &wheel)
+        #expect(said("drop-who", wheel) == "To Kim")
+    }
+
+    /// The first one's list is still on its way when the second signs in.
+    @Test func nobodyGetsAnotherPersonsPals() throws {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee)
+        press("drop-pal-kim", &wheel)
+        let late = serve(shown(&wheel), &wheel, &phone, holds: true)
+        phone = signedIn("noa")
+        func isNoas() -> Bool { said("drop-who", wheel) == "To all your pals" && said("drop-line", wheel)?.contains("Noa") == true }
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(isNoas())
+        serve(wheel.answer(try #require(late).id, answered(kimAndLee), now: now), &wheel, &phone)
+        #expect(isNoas())
+        phone = [:]
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(said("drop-who", wheel) == "To all 2 pals" && said("drop-line", wheel)?.contains("Sam") == true)
+    }
+
+    @Test func aPhoneThatCannotSayWhoYouAreShowsNobodyMadeUp() {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone, locked: "poopalz.account")
+        #expect(said("drop-who", wheel) == "To all your pals" && said("drop-line", wheel)?.contains("Your pal") == true)
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee)
+        #expect(said("drop-line", wheel)?.contains("Riley") == true)
+        serve(shown(&wheel), &wheel, &phone, locked: "poopalz.account")
+        #expect(said("drop-line", wheel)?.contains("Riley") == true)
+    }
+
+    /// Today's app asks somebody with an account from before sign-in to sign in.
+    @Test func anAccountWithNoWayToSignInIsNobody() {
+        var phone = signedIn(signIns: "[]"), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(said("drop-line", wheel)?.contains("Sam") == true)
+    }
+
+    private func answered(_ body: String) -> Outcome { .value(.fields(["status": .number(200), "body": .number(0)]), bytes: [Data(body.utf8)]) }
+
     /// Sends one and comes back from its loo.
     private func drop(_ wheel: inout Wheel, _ phone: inout [String: Value], look: Bool = true) {
         let job = wheel.hear(Event(id: "drop-wheel", name: "send"), now: now.addingTimeInterval(-10))
@@ -409,19 +487,32 @@ import Testing
     private func offered(_ wheel: Wheel) -> [Prop?] { nodes(wheel.page(now: now)).filter { $0.id.hasPrefix("drop-said-") }.map(\.props["label"]) }
 
     /// Does what the page asks for, and whatever it asks for next, as a phone that keeps settings would.
-    private func serve(_ job: Job?, _ wheel: inout Wheel, _ phone: inout [String: Value], locked: String? = nil) {
+    /// With no `server`, there's no signal. One that `holds` its answer back returns the job.
+    @discardableResult
+    private func serve(_ job: Job?, _ wheel: inout Wheel, _ phone: inout [String: Value], locked: String? = nil, server: String? = nil, holds: Bool = false) -> Job? {
         var next = job
         while let job = next {
+            if case .ask("request", let input, _) = job.work {
+                if holds { return job }
+                #expect(input["url"] == "https://api.poopalz.com/v1/pals" && input["headers"]?["authorization"] == "Bearer t0ken")
+                next = wheel.answer(job.id, server.map(answered) ?? .failed("offline"), now: now)
+                continue
+            }
+            if case .ask("key-read", let input, _) = job.work, let token = phone[input["key"]?.text ?? ""]?.text {
+                next = wheel.answer(job.id, .value(.number(0), bytes: [Data(token.utf8)]), now: now)
+                continue
+            }
             if case .ask("App.Pings", _, _) = job.work {
                 next = wheel.answer(job.id, phone["pings"].map { .value(.fields(["pings": $0]), bytes: []) } ?? .failed("unsupported"), now: now)
                 continue
             }
-            guard case .ask(let kind, let input, _) = job.work, let key = input["key"]?.text else { Issue.record("asked for \(job)"); return }
+            guard case .ask(let kind, let input, _) = job.work, let key = input["key"]?.text else { Issue.record("asked for \(job)"); return nil }
             var outcome = Outcome.value(.nothing, bytes: [])
             if kind == "setting-write" { phone[key] = input["value"] } else { outcome = phone[key].map { .value($0, bytes: []) } ?? .failed("missing") }
             if key == locked { outcome = .failed("locked") }
             next = wheel.answer(job.id, outcome, now: now)
         }
+        return nil
     }
 
     private func write(_ words: String, _ edit: Int, _ wheel: inout Wheel) {

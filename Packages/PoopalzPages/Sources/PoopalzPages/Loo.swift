@@ -18,8 +18,9 @@ struct Loo: Page {
     /// This time in the loo, so what's been thrown stays for as long as it lasts.
     private let room: String
     private var people: [PlayPerson]
-    /// How many pals you tell.
+    /// How many pals you tell, or `everyone` while the page doesn't know how many that is.
     private let pals: Int
+    static let everyone = -1
     /// How yours went: what your pals were told.
     private var told: String?
     /// Yours was brewing first.
@@ -136,7 +137,7 @@ struct Loo: Page {
         guard let place = people.firstIndex(where: { $0.seat == you }) else { return }
         landed = isBrewing
         (people[place].kind, people[place].poo) = (kind, kind != .warning)
-        told = landed && pals > 0 ? "Your pals can see how it ended." : Self.sent(to: pals)
+        told = landed && pals != 0 ? "Your pals can see how it ended." : Self.sent(to: pals)
         say = landed ? told : "Dropped. \(told ?? "")"
         let pooping = people.filter { $0.poo && !$0.asleep }.sorted { $0.seat < $1.seat }
         // With one brewing you hear of others who are already at it, but at a pal's you saw them before.
@@ -211,6 +212,7 @@ struct Loo: Page {
 
     private static func sent(to pals: Int) -> String {
         switch pals {
+        case everyone: "Sent to your pals."
         case 0: "Logged and posted to your feed. Invite pals to share the joy."
         case 1: "Sent to 1 pal."
         default: "Sent to \(pals) pals."
