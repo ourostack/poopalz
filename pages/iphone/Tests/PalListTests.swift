@@ -1,7 +1,7 @@
 import XCTest
 
 @MainActor final class PalListTests: XCTestCase {
-    private let app = XCUIApplication()
+    private let app = XCUIApplication.fresh()
     private let look = ProcessInfo.processInfo.environment["LOOK"] ?? "light"
 
     override func setUp() { continueAfterFailure = false }

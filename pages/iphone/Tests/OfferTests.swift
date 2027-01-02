@@ -2,7 +2,7 @@ import XCTest
 
 /// First run's "pooping?" comes before the tabs, also after the app was closed. Only the iPhone has it.
 @MainActor final class OfferTests: XCTestCase {
-    private let app = XCUIApplication()
+    private let app = XCUIApplication.fresh()
     private let look = ProcessInfo.processInfo.environment["LOOK"] ?? "light"
 
     func testItIsStillThereWhenTheAppOpensAgain() {

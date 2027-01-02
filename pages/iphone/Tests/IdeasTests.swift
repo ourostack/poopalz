@@ -1,7 +1,7 @@
 import XCTest
 
 @MainActor final class IdeasTests: XCTestCase {
-    private let app = XCUIApplication()
+    private let app = XCUIApplication.fresh()
     private let look = ProcessInfo.processInfo.environment["LOOK"] ?? "light"
 
     func testAnIdeaFromStartToFinish() {
