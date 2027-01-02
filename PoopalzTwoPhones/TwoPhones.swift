@@ -945,7 +945,7 @@ final class TwoPhones: XCTestCase {
     @MainActor private func openTab(_ phone: OuroPhone, _ name: String) throws {
         let tabs = app.tabBars.buttons.matching(NSPredicate(format: "label == %@", name)), end = Date.now.addingTimeInterval(patience)
         while Date.now < end, tabs.count != 1 { usleep(200_000) }
-        try phone.tap(app.tabBars.buttons[name], "the \(name) tab", timeout: patience)
+        try phone.tap(tabs.element(boundBy: 0), "the \(name) tab", timeout: patience)
     }
 
     /// Asks scripts/walk-api.mjs until it has an answer.
