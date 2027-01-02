@@ -47,6 +47,21 @@ import Testing
         #expect(host.phone["poopalz.comingBack"] == nil)
     }
 
+    /// Such as opening a review while the last count is still on its way.
+    @Test func whatHappensAfterTurningItOffIsntToldEither() throws {
+        let missing = Outcome.failed("missing"), off = Job.Work.read(setting: Settings.offKey), now = Date(timeIntervalSince1970: 1_800_000_000)
+        for answersFirst in 0...1 {
+            var counts = Counts()
+            counts.add([.signupDone])
+            #expect(counts.next() == off)
+            if answersFirst == 1 { #expect(counts.answer(missing, now: now) != nil, "the first is on its way") }
+            counts.turnedOff()
+            counts.add([.sawReview])
+            #expect(counts.answer(missing, now: now) == off, "it looks again before telling this one")
+            #expect(counts.answer(.value(.flag(true), bytes: []), now: now) == nil && counts.next() == nil)
+        }
+    }
+
     @Test func somebodyWhoIsntInIsntCounted() throws {
         #expect(try Host([:]).counted.isEmpty)
         #expect(try Host(Self.sam.filter { $0.key != "poopalz.onboarded" }).counted.isEmpty)
