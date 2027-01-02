@@ -380,7 +380,9 @@ struct Outgoing {
     private mutating func went(_ key: String, _ drop: Drop) {
         for handle in poos.keys where poos[handle]?.key == key { poos[handle]?.sent = drop.id }
         isOffline = false
-        tell(key, .sent(drop.recipientCount))
+        // A 🚨 over a day old stays one, whatever it became.
+        let hasLanded = drop.type != .warning || poos.values.first { $0.key == key }?.isLanding != true
+        tell(key, hasLanded ? .sent(drop.recipientCount) : .kept(Self.privately))
     }
 
     // MARK: What it says

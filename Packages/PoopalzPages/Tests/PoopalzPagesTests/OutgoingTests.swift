@@ -143,7 +143,28 @@ import Testing
         }
     }
 
+    /// A day on, our server leaves the 🚨 as it was.
+    @Test func aLandingThatCameTooLateIsNotCalledOne() throws {
+        var phone = try Phone()
+        phone.answers = [Phone.took(2, id: "w1", type: "warning"), Phone.took(2, id: "w1", type: "warning")]
+        try phone.press("drop-brewing")
+        phone.now += 90_000_000
+        try phone.land("coffee")
+        #expect(phone.sent.count == 2 && phone.say == "Logged privately.")
+    }
+
     // MARK: Who and where
+
+    @Test func signedOutItWaitsForANewSignInAndUsesThat() throws {
+        var phone = try Phone()
+        phone.answers = [(401, "{}")]
+        try phone.press("drop-wheel", "send")
+        #expect(phone.say == "Logged. Will tell your pals once you've signed in again.")
+        (phone.token, phone.answers) = ("n3w", [Phone.took(3)])
+        try phone.tell(["type": "device", "change": "network", "value": "offline"])
+        try phone.tell(["type": "device", "change": "network", "value": "online"])
+        #expect(phone.sent.count == 2 && phone.say == "Sent to 3 pals.")
+    }
 
     @Test func whenThePhoneCannotSayWhoYouAreItKeepsItAndSendsItOnceItCan() throws {
         var phone = try Phone(locked: ["poopalz.account"])
@@ -248,6 +269,7 @@ private struct Phone {
     var files: [String: Data] = [:], settings: [String: Any] = [:]
     /// Names of files and settings it can't read now.
     var locked: Set<String> = []
+    var token = "t0ken"
     var hasSignal = true, iOSSends = false
     /// The server takes its time over a poo, until `end`. A silent phone answers nothing until `catchUp`.
     var isSlow = false, isSilent = false
@@ -263,7 +285,7 @@ private struct Phone {
         if start { try self.start() }
     }
 
-    static func took(_ count: Int, id: String = "d1") -> Answer { (201, #"{"drop":{"id":"\#(id)","type":"goodOl","at":"2027-01-15T08:00:00.000Z","recipientCount":\#(count)}}"#) }
+    static func took(_ count: Int, id: String = "d1", type: String = "goodOl") -> Answer { (201, #"{"drop":{"id":"\#(id)","type":"\#(type)","at":"2027-01-15T08:00:00.000Z","recipientCount":\#(count)}}"#) }
 
     func waiting(_ file: String) throws -> [OutboxDrop] { try files[file].map { try JSONDecoder.poopalz.decode(Outbox.self, from: $0).items } ?? [] }
 
@@ -330,12 +352,12 @@ private struct Phone {
         case "file-delete": files[name] = nil
         case "setting-read": if let value = settings[name] { result["value"] = value } else { result = ["ok": false, "error": "missing"] }
         case "setting-write": settings[name] = input["value"]
-        case "key-read": (result["value"], bytes) = (0, [Data("t0ken".utf8)])
+        case "key-read": (result["value"], bytes) = (0, [Data(token.utf8)])
         case "App.SendAsleep" where iOSSends: handed.append(try JSONDecoder().decode(Value.self, from: JSONSerialization.data(withJSONObject: input)))
         case "request":
             let isPals = (input["url"] as? String)?.hasSuffix("/v1/pals") == true
             if !isPals, hasSignal {
-                #expect(input["url"] as? String == "https://api.poopalz.com/v1/drops" && input["method"] as? String == "POST" && (input["headers"] as? [String: String])?["authorization"] == "Bearer t0ken")
+                #expect(input["url"] as? String == "https://api.poopalz.com/v1/drops" && input["method"] as? String == "POST" && (input["headers"] as? [String: String])?["authorization"] == "Bearer \(token)")
                 sent.append(try JSONDecoder().decode([String: Value].self, from: given[try #require(input["body"] as? Int)]))
                 savedAtSend.append(try (waiting("outbox-riley.json")).map(\.id))
                 if isSlow { slow = id; return }

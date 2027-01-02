@@ -77,8 +77,8 @@ struct Wheel: Page {
             return mine.shown()
         case ("again", _):
             outgoing.again()
-            // Coming up, it's looking already. Under your loo it isn't, and what waits needs to know whose it is.
-            return !mine.isReading && who != .nobody && mine.token == nil ? mine.shown() : next(now)
+            // Coming up, it's looking already. Under your loo it isn't, and who's signed in may have changed.
+            return !mine.isReading && who != .nobody ? mine.shown() : next(now)
         case ("due", _):
             outgoing.due(now: now)
             return next(now)
