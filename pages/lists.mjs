@@ -45,6 +45,7 @@ const platforms = {
     ]);
   },
   iphone() {
+    write("iphone/needs.json", [JSON.stringify({ include: names("iphone/needs/", ".yml").map((name) => `needs/${name}.yml`) })]);
     const list = (lines) => (lines.length ? ["[", ...lines.map((line) => `    ${line},`), "]"] : ["[:]"]).join("\n");
     write("iphone/Sources/Lists.swift", [
       made,

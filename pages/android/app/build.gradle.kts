@@ -31,6 +31,8 @@ android {
     sourceSets { getByName("main") { assets.directories.add("../../parts") } }
     lint { checkReleaseBuilds = false }
 }
+// A page's own build step goes above this line: the last line changes with every version of Ouro UI, and would clash with it.
+
 /** Android can't draw an SVG, so this makes drawables of the iPhone app's pals with the converter Android Studio uses. */
 abstract class PalDrawables : DefaultTask() {
     @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val art: ConfigurableFileCollection
