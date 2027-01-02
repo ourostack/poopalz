@@ -462,13 +462,14 @@ describe("telemetry", () => {
     expect((await post({ name: "drop_logged", build: "12", type: "spicy" })).body.error.code).toBe("unexpected_field");
   });
 
-  it("tells PostHog a day's totals once it's over, and never about a poo, a loo or a phone nobody has told", async () => {
+  it("tells PostHog a day's totals once it's over, and never about a poo or a loo", async () => {
     await env.DB.prepare("DELETE FROM shared_counts").run();
     const post = (body: object) => call("/v1/events", { body: { build: "0", ...body } });
-    await post({ name: "opened" });
-    for (const name of ["opened", "opened", "drop_logged", "details_saved", "badge_earned", "had_company", "push_tapped", "again_w2_loo", "again_w2_app", "try.pooping-lines.plops.tapped", "did.drop-log.worked.under_1s"]) expect((await post({ name, told: true })).status).toBe(202);
+    // Older builds say whether somebody had been told about PostHog. Everybody counts the same.
+    for (const told of [true, false]) expect((await post({ name: "opened", told })).status).toBe(202);
+    for (const name of ["opened", "drop_logged", "details_saved", "badge_earned", "had_company", "push_tapped", "again_w2_loo", "again_w2_app", "try.pooping-lines.plops.tapped", "did.drop-log.worked.under_1s"]) expect((await post({ name })).status).toBe(202);
     const { results } = await env.DB.prepare("SELECT name, count FROM shared_counts ORDER BY name").all();
-    expect(results).toEqual([{ name: "again_w2_app", count: 1 }, { name: "opened", count: 2 }]);
+    expect(results).toEqual([{ name: "again_w2_app", count: 1 }, { name: "opened", count: 3 }]);
 
     const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}"));
     const toPostHog = () => sent.mock.calls.filter(([url]) => String(url).includes("posthog"));
@@ -479,7 +480,7 @@ describe("telemetry", () => {
     await worker.scheduled({} as ScheduledController, env);
     expect(toPostHog()).toHaveLength(1);
     const { batch } = JSON.parse(toPostHog()[0][1]!.body as string);
-    expect(batch).toMatchObject([{ event: "poopalz_count", distinct_id: "poopalz-app", timestamp: "2026-12-01T12:00:00Z", properties: { name: "again_w2_app", count: 1 } }, { properties: { name: "opened", count: 2 } }]);
+    expect(batch).toMatchObject([{ event: "poopalz_count", distinct_id: "poopalz-app", timestamp: "2026-12-01T12:00:00Z", properties: { name: "again_w2_app", count: 1 } }, { properties: { name: "opened", count: 3 } }]);
     sent.mockRestore();
   });
 
@@ -507,6 +508,34 @@ describe("telemetry", () => {
     expect(await kept()).toEqual([{ id: "abcdef12-3456" }, { id: "day-89" }]);
     expect((await call("/v1/diagnostics", { body: { ...report, installId: "abcdefgh" } })).status).toBe(400);
     expect((await call("/v1/diagnostics", { body: { kind: "crash" } })).body.error.code).toBe("invalid_report");
+  });
+
+  const fromWeb = { kind: "crash", platform: "web", appVersion: "4ddff0d", osVersion: "iOS 26.2", deviceModel: "Safari 26.2", exceptionType: "TypeError", frames: [{ function: "async Object.react [as onEvent]", file: "index-DzE8fk2a.js", line: 1, column: 48213 }] };
+  const fromAndroid = { kind: "crash", platform: "android", appVersion: "1", buildNumber: "1", osVersion: "16", deviceModel: "Pixel 9 Pro (XL)", timestampEnd: "2027-01-02T08:00:00Z", exceptionType: "java.lang.IllegalStateException", frames: [{ function: "com.poopalz.pages.SwiftBrain.reply", file: "Pages.kt", line: 42 }] };
+  const fromSwift = { kind: "crash", platform: "android", signal: 5, frames: [{ function: "$s12PoopalzPages5BrainV5reply", file: "libPagesDoor.so", offset: 48_213, buildId: "9f2c41d0" }] };
+  const frozen = { kind: "hang", platform: "android", hangDurationMilliseconds: 5000, frames: [] };
+  const send = async (report: object) => call("/v1/diagnostics", { body: { diagnosticId: crypto.randomUUID(), ...report } });
+
+  it.each([["a web page", fromWeb], ["Android", fromAndroid], ["the shared Swift on Android", fromSwift], ["a frozen Android app", frozen]])("keeps a report from %s as it came", async (_, report) => {
+    const diagnosticId = crypto.randomUUID();
+    expect((await send({ diagnosticId, ...report })).status).toBe(202);
+    const kept = await env.DB.prepare("SELECT report FROM diagnostics WHERE id = ?1").bind(diagnosticId).first<string>("report");
+    expect(JSON.parse(kept!)).toEqual({ diagnosticId, ...report });
+  });
+
+  it.each([
+    ["an error's message", { ...fromWeb, exceptionType: "TypeError: Mum says hi" }],
+    ["a page's address", { ...fromWeb, frames: [{ file: "https://app.poopalz.com/#abcd2345" }] }],
+    ["an address in a function's name", { ...fromWeb, frames: [{ function: "at https://app.poopalz.com/#abcd2345" }] }],
+    ["an error's first line as a function", { ...fromWeb, frames: [{ function: "TypeError: Mum says hi" }] }],
+    ["an invite's code in a function's name", { ...fromWeb, frames: [{ function: "app.poopalz.com/#abcd2345" }] }],
+    ["words for a time", { ...fromAndroid, timestampEnd: "Mum says hi" }],
+    ["words for a version", { ...fromAndroid, appVersion: "Mum says hi" }],
+    ["words in a frame", { ...fromAndroid, frames: [{ file: "Pages.kt", message: "Mum says hi" }] }],
+    ["words in a frame's place", { ...fromAndroid, frames: ["Mum says hi"] }],
+    ["why it ended, in words", { ...fromAndroid, terminationReason: "Mum says hi" }],
+  ])("refuses a web or Android report with %s", async (_, report) => {
+    expect((await send(report)).body.error.code).toBe("invalid_report");
   });
 });
 

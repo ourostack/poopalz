@@ -22,7 +22,7 @@ public class IdeasTest {
     public void sayingWhereTheBoardIs() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/ideas com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/ideas com.poopalz.pages");
             see("Got an idea?");
             see("The idea board isn’t here yet. It’s in Poopalz on iPhone, under Me.");
             phone.waitForIdle();
@@ -31,7 +31,7 @@ public class IdeasTest {
             Press.on(phone, By.text("Back"), () -> see("Back"));
             assertTrue("Back did nothing", phone.wait(Until.gone(By.text("Got an idea?")), 10_000));
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }

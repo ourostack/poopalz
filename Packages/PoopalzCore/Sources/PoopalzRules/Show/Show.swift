@@ -37,6 +37,15 @@ public struct Show: Sendable {
         /// How far he's got with the story of the toilet brush, and on which day he last told some.
         var brush = 0, brushDay = 0
         public init() {}
+
+        /// With what he remembered before this, for when that couldn't be read until he had already said something.
+        public func after(_ earlier: Memory) -> Memory {
+            var all = self
+            all.said.merge(earlier.said) { now, before in before.filter { !now.contains($0) } + now }
+            (all.wasPoked, all.wasSpun) = (wasPoked || earlier.wasPoked, wasSpun || earlier.wasSpun)
+            (all.brush, all.brushDay) = (max(brush, earlier.brush), max(brushDay, earlier.brushDay))
+            return all
+        }
     }
 
     enum Who: String, Sendable { case me, guest, friend }
@@ -96,6 +105,7 @@ public struct Show: Sendable {
     public private(set) var memory: Memory { didSet { if memory != oldValue { remembered += 1 } } }
     /// Counts up each time he's said something new worth keeping.
     public private(set) var remembered = 0
+    public mutating func recall(_ earlier: Memory) { memory = memory.after(earlier) }
     /// Counts up each time something lands or is slapped, for a phone to be felt.
     public private(set) var thumps = 0
     /// Which day it is, for the brush.

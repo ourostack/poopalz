@@ -119,6 +119,65 @@ import Testing
         #expect(started.tree.id == left.last && started.canBack == (left.count > 1))
     }
 
+    /// Sending goes on under another page and behind another tab, so those hear of it too, and what one page knows the others can.
+    @Test func everyOpenPageHearsWhatItsWorkNeeds() throws {
+        struct Reply: Decodable { struct Job: Decodable { var kind: String }; var jobs: [Job]?; var wakeAt: Int?; var errandsDone: [String]? }
+        var brain = Brain { name, given, now in
+            if name == "frame" { Frame(given: given, now: now) { name, _, _ in Worker(name: name) } } else { Worker(name: name) }
+        }
+        func tell(_ message: String) throws -> Reply { try JSONDecoder().decode(Reply.self, from: brain.reply(to: Data(message.utf8))) }
+        func heard(_ message: String) throws -> [String] { try tell(message).jobs?.map(\.kind) ?? [] }
+        _ = try tell(start(at: "poopalz-pages://open/drop"))
+        _ = try tell(#"{"type":"event","now":0,"event":"press","id":"frame-pals"}"#)
+        _ = try tell(#"{"type":"event","now":0,"event":"open","id":"a"}"#)
+        #expect(try heard(#"{"type":"device","now":0,"change":"network","value":"online"}"#) == ["drop again drop", "pals again pals", "a again a"])
+        #expect(try heard(#"{"type":"device","now":0,"change":"network","value":"offline"}"#) == [])
+        #expect(try heard(#"{"type":"life","now":0,"state":"foreground"}"#) == ["drop again drop", "pals again pals", "a again a"])
+        #expect(try heard(wake) == ["drop due drop", "pals due pals", "a due a"])
+        // The one that tells it knows it already, and so does nobody who isn't open.
+        #expect(try heard(#"{"type":"event","now":0,"event":"tell","id":"b"}"#) == ["drop news a", "pals news a"])
+        let errand = try tell(#"{"type":"errand","now":0,"id":"e1","value":{"sentAsleep":{}}}"#)
+        #expect(errand.jobs?.map(\.kind) == ["drop errand e1", "pals errand e1", "a errand e1"] && errand.errandsDone == ["e1"])
+        #expect(errand.wakeAt == 60_000)
+        // What's overdue is asked about again in a moment, never at once.
+        let after = try tell(#"{"type":"wake","now":60000}"#)
+        #expect(after.errandsDone == nil && after.wakeAt == 61_000)
+        // A tab hears the next one, as do the pages over it.
+        _ = try tell(#"{"type":"event","now":0,"event":"press","id":"back"}"#)
+        #expect(try heard(#"{"type":"event","now":0,"event":"tell","id":"b"}"#) == ["drop news pals"])
+    }
+
+    /// Only Drop does the errands and has work for later.
+    private struct Worker: Page {
+        var name: String
+        var go: Go?
+        var news: Value?
+        var done: [String] = []
+
+        mutating func hear(_ event: Event, now: Date) -> Job? {
+            if event.name == "open" { go = .open(event.id) }
+            if event.name == "tell" { news = "told" }
+            if event.name == "errand", name == "drop" { done.append(event.id) }
+            return ["again", "due", "news", "errand"].contains(event.name) ? Job(id: "1", work: .ask(kind: "\(name) \(event.name) \(event.id)", input: .nothing)) : nil
+        }
+
+        mutating func takeGo() -> Go? {
+            defer { go = nil }
+            return go
+        }
+        mutating func takeNews() -> Value? {
+            defer { news = nil }
+            return news
+        }
+        mutating func takeErrandsDone() -> [String] {
+            defer { done = [] }
+            return done
+        }
+
+        func nextWork(after now: Date) -> Date? { name == "drop" ? Date(timeIntervalSince1970: 60) : nil }
+        func page(now: Date) -> Node { Node("Stack", name) }
+    }
+
     private struct Spy: Page {
         var name: String
         var go: Go?
@@ -129,6 +188,8 @@ import Testing
         }
 
         mutating func hear(_ event: Event, now: Date) -> Job? {
+            // What every open page hears is `Worker`'s.
+            if ["again", "due"].contains(event.name) { return nil }
             if event.name == "open" { go = .open(event.id) }
             if event.name == "start" { go = .start(event.id) }
             let said = if case .fields(let fields) = event.value { fields.sorted { $0.key < $1.key }.map { " \($0.key)=\($0.value.text ?? "")" }.joined() } else { "" }

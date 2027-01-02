@@ -17,7 +17,7 @@ public class FrameTest {
     /** The page is taller than the screen, so what isn't there yet may be further down or up. */
     private void see(String words) {
         for (int tries = 0; tries < 16; tries++) {
-            if (phone.wait(Until.hasObject(By.text(words)), tries == 0 ? 15_000 : 1_000)) return;
+            if (tries == 0 ? Seen.here(phone, By.text(words)) : phone.wait(Until.hasObject(By.text(words)), 1_000)) return;
             // Down the edge, because a finger on the wheel turns it.
             int edge = phone.getDisplayWidth() / 40, high = phone.getDisplayHeight() * 2 / 5, low = phone.getDisplayHeight() * 3 / 5;
             phone.swipe(edge, tries < 6 ? low : high, edge, tries < 6 ? high : low, 20);
@@ -42,7 +42,7 @@ public class FrameTest {
     public void goingBetweenTabs() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -n com.poopalz.pages/.PagesActivity");
+            App.start(phone, "-n com.poopalz.pages/.PagesActivity");
             see("Feed");
             picture(look);
             press("Pick who gets it");
@@ -59,7 +59,7 @@ public class FrameTest {
             press("Feed");
             see("🙌 You, Maya");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }

@@ -7,6 +7,12 @@ import Foundation
 /// Something a person did to a part of the page, by the part's id. A page also hears one called `shown`, with its own name for the
 /// id: when it opens, when the app comes back to the front with it on the screen, and when a link names it. `value` is then what
 /// the link says after its `?`, as texts.
+///
+/// Every open page hears these too, also under another one or in a tab that isn't showing, for work it has going:
+/// - `again`, when the signal is back or the app comes to the front, to try what didn't work
+/// - `due`, when a time some page gave in `nextWork` has come
+/// - `news`, with the name of the page whose `takeNews` it was for its id, and what that page said
+/// - `errand`, with the errand's id, for what the system did or got for us while nobody was looking. It can come twice.
 struct Event {
     var id: String
     /// What the part calls it, such as `press`. A part's spec in ouro-ui-core lists its events.
@@ -50,6 +56,12 @@ protocol Page {
     mutating func takeSay() -> String?
     /// Where to go after what just happened, read once.
     mutating func takeGo() -> Go?
+    /// When it has something to do, whether it's on the screen or not. It hears `due` then.
+    func nextWork(after now: Date) -> Date?
+    /// Something for the other open pages to know, read once. They hear it as `news`, those that just opened too.
+    mutating func takeNews() -> Value?
+    /// The errands it has dealt with, by their ids, read once. The host forgets each when the saves asked for so far have worked.
+    mutating func takeErrandsDone() -> [String]
 }
 
 extension Page {
@@ -59,6 +71,9 @@ extension Page {
     mutating func takeFocus() -> String? { nil }
     mutating func takeSay() -> String? { nil }
     mutating func takeGo() -> Go? { nil }
+    func nextWork(after now: Date) -> Date? { nil }
+    mutating func takeNews() -> Value? { nil }
+    mutating func takeErrandsDone() -> [String] { [] }
 }
 
 /// A page nobody has described yet. A button with the id `back` goes back on any page.

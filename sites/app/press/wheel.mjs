@@ -1,3 +1,4 @@
+// Writing your own words isn't pressed here: the web draws no text field until ourostack/ouro-ui#7932.
 export default async function ({ page, see, picture }) {
   // A browser with nobody at it says no by itself, so somebody who hasn't been asked, and then says yes, stands in.
   await page.addInitScript(() => {
@@ -5,10 +6,29 @@ export default async function ({ page, see, picture }) {
     window.Notification = { get permission() { return said; }, requestPermission: async () => { window.asked = navigator.userActivation.isActive; return said = "granted"; } };
   });
   const press = (name) => page.getByRole("button", { name, exact: true }).click();
+  // To somebody who has never dropped one, he says who he is.
+  await page.goto("/drop?first=yes");
+  await see("Hi, Sam! I’m your poo. Give me a spin.");
+  // A pal who has just been drops in, and he tells you.
+  await page.goto("/drop?visit=yes");
+  await page.getByRole("button", { name: /^Your poo, with Felix’s #stanky, from \d+ minutes ago/ }).waitFor();
+  await page.waitForTimeout(2500);
+  await picture("visit");
   await page.goto("/drop");
   await see("To all 2 pals");
   await see("“💩 Sam dropped a good ol' poo. A classic.\u00a0💩”");
   await picture();
+  // He says something back to a poke, and is still there after being pulled about.
+  const poo = page.getByRole("button", { name: /^Your poo/ });
+  const him = await poo.boundingBox(), middle = [him.x + him.width / 2, him.y + him.height / 2];
+  await page.mouse.click(...middle);
+  await page.waitForTimeout(600);
+  await picture("poked");
+  await page.mouse.move(...middle);
+  await page.mouse.down();
+  for (let step = 1; step <= 10; step++) await page.mouse.move(middle[0] + him.width * 0.03 * step, middle[1]);
+  await page.mouse.up();
+  await poo.waitFor();
   const wheel = page.getByRole("slider", { name: "Poo wheel" });
   const box = await wheel.boundingBox();
   // A place on the ring, in degrees from the top.
@@ -24,7 +44,8 @@ export default async function ({ page, see, picture }) {
   await mouse("mousePressed", 0, 0);
   for (let step = 1; step <= 6; step++) await mouse("mouseMoved", -14 * step, step * 0.016);
   await mouse("mouseReleased", -84, 0.1);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const send = await page.getByRole("button", { name: /^Send, with / }).boundingBox();
+  await page.mouse.move(send.x + send.width / 2, send.y + send.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(3000);
   await page.mouse.up();
@@ -62,12 +83,14 @@ export default async function ({ page, see, picture }) {
   const flush = async () => {
     await press("Flush 🚽");
     await see("Want to know when your pals poo?");
+    await see("Quick question, just down there. No ads. Ever.");
   };
   const down = () => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await flush();
   await down();
   await picture("pings");
   await press("Not now");
+  await see("Lovely. Where were we?");
   await page.getByText("How was the one").waitFor();
   // Its first taps are taken for ones meant for the loo.
   await page.waitForTimeout(1000);
@@ -81,4 +104,10 @@ export default async function ({ page, see, picture }) {
   await see("Your idea: a poo with a little hat");
   await down();
   await picture("idea");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/drop");
+  await see("To all 2 pals");
+  await poo.waitFor();
+  await page.waitForTimeout(600);
+  await picture("still");
 }
