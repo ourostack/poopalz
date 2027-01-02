@@ -29,8 +29,7 @@ public class LogBookTest {
     }
 
     private void press(String label) {
-        see(By.text(label));
-        phone.findObject(By.text(label)).click();
+        Press.on(phone, By.text(label), () -> see(By.text(label)));
         phone.waitForIdle();
     }
 
@@ -46,7 +45,7 @@ public class LogBookTest {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
             App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/log com.poopalz.pages");
             see(By.text("Your log"));
-            see(By.textStartsWith("💩 "));
+            see(By.text("Good ol'"));
             picture(look);
             press("Add one from earlier");
             see(By.text("When was it?"));
@@ -63,7 +62,8 @@ public class LogBookTest {
             phone.findObject(By.desc("Add it, with #stanky")).click();
             see(By.textStartsWith("Added to "));
             picture(look + "-added");
-            see(By.text("😷 Stanky"));
+            press("Stanky");
+            see(By.text("1 is hard, 4 is smooth, 7 is watery. Tap the closest."));
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             App.clear(phone);
         }

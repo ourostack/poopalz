@@ -72,8 +72,7 @@ final class PagesUITests: XCTestCase {
     private func saveBetween(_ page: String, _ tab: String, _ name: String, _ more: [String], says: String? = nil, before answer: String? = nil) {
         let app = openBetween(tab, more)
         defer { app.terminate() }
-        let isOpen = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: app.tabBars.buttons[name])
-        guard XCTWaiter.wait(for: [isOpen], timeout: patience) == .completed else { return XCTFail("\(page): the tab never opened, so it was not saved") }
+        guard onlyTab(name, in: app, where: { $0.isSelected }) != nil else { return XCTFail("\(page): the tab never opened, so it was not saved") }
         if let says, !saying(says, in: app).waitForExistence(timeout: patience) { return XCTFail("\(page): it never said \"\(says)\", so it was not saved") }
         let feel = OuroFeel(app)
         feel.expect(feel.savePage(page))

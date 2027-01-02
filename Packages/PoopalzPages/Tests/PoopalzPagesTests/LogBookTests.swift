@@ -44,7 +44,7 @@ import Testing
         try #require(page.log?.entries.count == 1)
         // A browser's calendar ends at 8.64e15 milliseconds.
         show(&page) { #expect(abs($0.timeIntervalSince1970) < 8.64e12); return 0 }
-        #expect(texts(page).contains("💩 Good ol'"))
+        #expect(texts(page).contains("Good ol'"))
     }
 
     @Test(arguments: [("15 Jan 2027, 08:00", "08:00"), ("15 Jan 2027 at 8:00 am", "8:00 AM"), ("15 ene 2027, 8:00 a. m.", "8:00 AM")])
@@ -237,10 +237,10 @@ import Testing
         let mine = entry(-60), id = "log-\(mine.id.uuidString)"
         var phone = FakePhone("sam", GutLog(entries: [mine])), page = try book([])
         serve(page.hear(Event(id: "log", name: "shown"), now: now), &page, &phone)
-        #expect(ids(page.page(now: now)).contains(id))
+        #expect(opens(page, id) == .flag(true))
         phone.refuses = ["write gut-log.json": "full"]
         serve(page.hear(Event(id: "earlier", name: "returned", value: said), now: now), &page, &phone)
-        #expect(!ids(page.page(now: now)).contains(id))
+        #expect(opens(page, id) == .flag(false))
         _ = press(&page, id)
         #expect(page.takeGo() == nil)
     }
@@ -294,8 +294,9 @@ import Testing
     private func california(_ date: Date) -> Double { Double(TimeZone(identifier: "America/Los_Angeles")!.secondsFromGMT(for: date)) / 60 }
 
     private func all(_ node: Node) -> [Node] { [node] + node.children.flatMap(all) }
+    private func opens(_ page: LogBook, _ id: String) -> Prop? { all(page.page(now: now)).first { $0.id == id }?.props["pressable"] }
     private func ids(_ node: Node) -> [String] { all(node).map(\.id) }
     private func texts(_ page: some Page, at date: Date? = nil) -> [String] {
-        all(page.page(now: date ?? now)).flatMap { node in ["text", "title"].compactMap { node.props[$0] } }.compactMap { if case .text(let text) = $0 { text } else { nil } }
+        all(page.page(now: date ?? now)).flatMap { node in ["text", "title", "description"].compactMap { node.props[$0] } }.compactMap { if case .text(let text) = $0 { text } else { nil } }
     }
 }
