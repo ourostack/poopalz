@@ -63,7 +63,11 @@ private struct Page: View {
 
 /// The rules and pages in Packages/PoopalzPages.
 private actor SwiftBrain {
+    #if DEBUG
+    private var brain = PressedBrain()
+    #else
     private var brain = Brain()
+    #endif
 
     func reply(to message: OuroAppMessage) -> OuroAppReply {
         // Empty JSON isn't a reply, so the host reports it and shows its fallback.

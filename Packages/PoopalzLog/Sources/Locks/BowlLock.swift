@@ -22,6 +22,12 @@ public enum BowlLock {
         try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: key).publicKey.rawRepresentation
     }
 
+    /// That half as it's sent, in base64url.
+    public static func publicText(of key: Data) throws -> String { try publicKey(of: key).base64URL }
+
+    /// What the server calls the one whose sent half this is.
+    public static func keyID(ofSent text: String) -> String? { Data(base64URL: text).map(LogLock.keyID) }
+
     public static func lock(_ details: Data, for publicKey: Data, from: String, to: String, drop: String) throws -> String {
         let plain = details + Data(repeating: UInt8(ascii: " "), count: step - details.count % step)
         let key = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: publicKey)

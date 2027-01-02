@@ -30,4 +30,3 @@ extension Wheel { static var link: String { "drop" } }
 extension YourReview { static var link: String { "review" } }
 
 extension SignIn { init(given: Value, now: Date) { self = .alone() } }
-extension Toilet { init(given: Value, now: Date) { self = .madeUp(now: now) } }

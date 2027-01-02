@@ -21,5 +21,5 @@ jobs:
       from: 2026-12-25T22:36Z
       ships: |
         deployments:testflight-builds Poopalz/ PoopalzWidgets/ Packages/ project.yml
-        runs:deploy-web-app.yml sites/app/ pages/ Packages/PoopalzPages/ Packages/PoopalzCore/Sources/PoopalzRules/
+        runs:deploy-web-app.yml sites/app/ pages/ Packages/PoopalzPages/ Packages/PoopalzLog/ Packages/PoopalzCore/Sources/PoopalzRules/
         runs:deploy-workers.yml api/ sites/com/ sites/org/ sites/shared/ sites/package sites/astro.config.mjs
