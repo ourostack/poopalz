@@ -95,7 +95,8 @@ export default async function ({ page, see, picture }) {
   await page.goto("/drop?kind=stanky&signal=none");
   await see("Offline: drops still go in your private log.");
   await press("Send, with #stanky");
-  await see("Will tell your pals when you're back online with Poopalz open.");
+  // A screen reader is told the same, so it's there twice.
+  await page.getByText("Will tell your pals when you're back online with Poopalz open.").first().waitFor();
   await picture("no-signal-loo");
   await press("Flush 🚽");
   await see("1 drop waiting to tell your pals");
