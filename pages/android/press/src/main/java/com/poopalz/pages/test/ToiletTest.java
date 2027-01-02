@@ -42,6 +42,10 @@ public class ToiletTest {
             picture(look + "-reacted");
             press("Take back 🙌");
             see("🙌 Maya");
+            press("Me too!");
+            press("Never mind");
+            Press.on(phone, By.desc("Barge in on Felix"), () -> assertTrue("never saw Barge in", phone.wait(Until.hasObject(By.desc("Barge in on Felix")), 30_000)));
+            see("Felix's loo");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             App.clear(phone);
         }
