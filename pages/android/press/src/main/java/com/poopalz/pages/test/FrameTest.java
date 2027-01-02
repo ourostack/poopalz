@@ -42,7 +42,7 @@ public class FrameTest {
     public void goingBetweenTabs() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -n com.poopalz.pages/.PagesActivity");
+            App.start(phone, "-n com.poopalz.pages/.PagesActivity");
             see("Feed");
             picture(look);
             press("Pick who gets it");
@@ -59,7 +59,7 @@ public class FrameTest {
             press("Feed");
             see("🙌 You, Maya");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }

@@ -54,7 +54,7 @@ public class HowItWentTest {
         BySelector four = By.desc("Type 4: Smooth and soft, like a snake");
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/how com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/how com.poopalz.pages");
             see(By.text("How'd it go?"));
             picture(look);
             press(four);
@@ -79,7 +79,7 @@ public class HowItWentTest {
             press(By.text("Keep it"));
             see(By.text("Delete this poo"));
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }

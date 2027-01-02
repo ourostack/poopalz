@@ -56,8 +56,8 @@ public class PalListTest {
 
     private void open(String page, String first) throws Exception {
         // A new start each time, so the page is as it was made up.
-        phone.executeShellCommand("pm clear com.poopalz.pages");
-        phone.executeShellCommand("am start -W -n com.poopalz.pages/.PagesActivity -a android.intent.action.VIEW -d poopalz-pages://open/" + page);
+        App.clear(phone);
+        App.start(phone, "-n com.poopalz.pages/.PagesActivity -a android.intent.action.VIEW -d poopalz-pages://open/" + page);
         assertTrue(page + " never opened", phone.wait(Until.hasObject(By.text(first)), 30_000));
     }
 
@@ -70,7 +70,7 @@ public class PalListTest {
     /** So that what fails here doesn't fail the next page too. */
     @After
     public void leaveNothingOpen() throws Exception {
-        phone.executeShellCommand("pm clear com.poopalz.pages");
+        App.clear(phone);
     }
 
     @Test

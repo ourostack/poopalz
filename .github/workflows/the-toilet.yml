@@ -131,8 +131,8 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: -no-window -no-snapshot -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none
           # swiftshader_indirect, the runner's usual way of drawing, crashes the emulator as the review's cards slide (#779).
-          # adb waits forever for an emulator that has died. The presses take about 8 minutes.
-          script: bash pages/android/locks.sh run && timeout -k 30 1200 bash pages/android/press.sh
+          # adb waits forever for an emulator that has died. The presses take about 12 minutes, and press.sh ends one that's stuck.
+          script: bash pages/android/locks.sh run && timeout -k 30 1800 bash pages/android/press.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -145,7 +145,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
     runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || needs.changes.outputs.mac-line || 'macos-latest' }}
-    timeout-minutes: 45
+    timeout-minutes: 75 # Each page takes two to three minutes on a slow Mac, in light and dark together.
     # Pushes to main come faster than a Mac does, so they take turns with one. The one whose turn it is finishes, then the newest
     # goes. GitHub cancels this job for those in between: the newest has their changes too.
     concurrency:
