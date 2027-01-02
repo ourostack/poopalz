@@ -129,7 +129,7 @@ jobs:
         run: |
           pages/look.sh android
           node pages/lists.mjs android
-          pages/android/swift.sh x86_64
+          PRESS=1 pages/android/swift.sh x86_64
           pages/android/locks.sh build
           # CrashTest hears the crash reports, so none of them reaches our server.
           cd pages/android && ./gradlew --no-daemon -q -PreportsTo=http://127.0.0.1:8639/v1/diagnostics :app:assembleRelease :press:assemblePress

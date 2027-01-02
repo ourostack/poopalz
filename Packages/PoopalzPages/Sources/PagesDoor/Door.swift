@@ -7,7 +7,11 @@ import Foundation
 #endif
 import PoopalzPages
 
+#if PRESS
+nonisolated(unsafe) private var brain = PressedBrain()
+#else
 nonisolated(unsafe) private var brain = Brain()
+#endif
 nonisolated(unsafe) private var room = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: 1)
 nonisolated(unsafe) private var answer = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: 1)
 

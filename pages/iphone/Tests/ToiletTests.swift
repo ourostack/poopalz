@@ -26,6 +26,21 @@ import XCTest
         see(app.staticTexts["Felix's loo"])
     }
 
+    /// Sam's own feed, from a server that PressedBrain.swift makes up.
+    func testSomebodySignedInSeesTheirOwn() {
+        continueAfterFailure = false
+        app.open(URL(string: "poopalz-pages://open/toilet?as=sam")!)
+        see(app.staticTexts["“Never trust the green salsa.”"])
+        XCTAssertFalse(app.staticTexts["“Open a window. Open them all.”"].exists)
+        picture("signedin-\(look)")
+        press("React 🙌")
+        see(app.staticTexts["🙌 You"])
+        press("Show older")
+        press("React 🙌")
+        see(app.staticTexts["Couldn’t send that reaction"])
+        picture("signedin-failed-\(look)")
+    }
+
     private func see(_ element: XCUIElement) {
         XCTAssertTrue(element.waitForExistence(timeout: 30), "never saw \(element)")
     }
