@@ -53,12 +53,19 @@ private struct Page: View {
     @Environment(\.ouroColors) private var colors
 
     var body: some View {
-        ScrollView {
-            OuroAppParts(screen, components: ownParts).padding(16)
+        Group {
+            // It fills the window, and has a bar, margins and scrolling of its own.
+            if screen.tree.component == "Screen.Page" {
+                parts
+            } else {
+                ScrollView { parts.padding(16) }
+                    .background(colors.background.ignoresSafeArea())
+            }
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(colors.background.ignoresSafeArea())
     }
+
+    private var parts: some View { OuroAppParts(screen, components: ownParts) }
 }
 
 /// The rules and pages in Packages/PoopalzPages.
