@@ -171,14 +171,17 @@ struct Me: Page {
                 words("report-empty", "Drop your first one and your report starts here. It's private, and Poopalz can't read it."),
             ])
         }
-        func mix(_ id: String, _ title: String, _ mix: FormMix) -> Node {
-            words(id, "\(title): \(mix.hard) hard, \(mix.middle) middle, \(mix.loose) loose")
-        }
-        let hasMix = report.weekMix.total > 0
+        var mixes = report.weekMix.total > 0 ? [("This week", report.weekMix)] : []
+        if !mixes.isEmpty, report.baselineMix.total >= 3 { mixes.append(("Your usual", report.baselineMix)) }
+        let bars = Node("App.FormMixes", "me-mixes", [
+            "titles": .list(mixes.map(\.0)),
+            "mixes": .list(mixes.map { "\($1.hard),\($1.middle),\($1.loose)" }),
+            "words": .list(mixes.map { "\($0): \($1.hard) hard, \($1.middle) middle, \($1.loose) loose" }),
+            "forms": .list(StoolForm.allCases.map(\.label)),
+        ])
         return card("report", [heading("report-title", "Gut Report", level: 2)]
             + report.lines.enumerated().map { text("report-\($0)", $1) }
-            + (hasMix ? [mix("mix-week", "This week", report.weekMix)] : [])
-            + (hasMix && report.baselineMix.total >= 3 ? [mix("mix-usual", "Your usual", report.baselineMix)] : []))
+            + (mixes.isEmpty ? [] : [bars]))
     }
 
     private func doctor(_ log: GutLog) -> Node {

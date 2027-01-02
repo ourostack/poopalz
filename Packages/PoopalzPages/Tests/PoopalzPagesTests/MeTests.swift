@@ -9,8 +9,10 @@ import Testing
     @Test func theLogSaysWhatTheAppSaysAboutIt() {
         let words = words(Me(given: .nothing, now: now))
         #expect(find("me-pal", in: Me(given: .nothing, now: now).page(now: now))?.props["pose"] == "proud")
+        let bars = find("me-mixes", in: Me(given: .nothing, now: now).page(now: now))?.props
+        #expect(bars?["titles"] == ["This week", "Your usual"] && bars?["mixes"] == ["0,1,4", "0,11,0"])
+        #expect(bars?["words"] == ["This week: 0 hard, 1 middle, 4 loose", "Your usual: 0 hard, 11 middle, 0 loose"])
         for said in ["💩 16", "🔥 5", "See all 16 drops", "5 drops this week, about your usual.", "Mostly on the loose side this week, where you're usually in the comfy middle.",
-                     "This week: 0 hard, 1 middle, 4 loose", "Your usual: 0 hard, 11 middle, 0 loose",
                      "You noted blood recently.", "Source: NIDDK: symptoms and causes of GI bleeding",
                      "Things have been on the loose side for more than a few days, which isn't your usual.", "Source: American Cancer Society: signs of colorectal cancer",
                      "🎩 Hat Trick", "🔮 Called It"] {
