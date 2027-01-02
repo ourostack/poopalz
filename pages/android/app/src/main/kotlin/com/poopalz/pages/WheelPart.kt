@@ -1,5 +1,6 @@
 package com.poopalz.pages
 
+import android.graphics.Paint
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -43,10 +44,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -423,6 +428,15 @@ private fun Middle(mark: String, tag: String, action: String, prompt: String?, i
                     cubicTo(x(11.6f), y(-113.4f), x(30.6f), y(-106.3f), x(61.1f), y(-84.1f))
                     close()
                 }
+                // Modifier.shadow would be a disc's, without the point.
+                val lifted = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL_AND_STROKE
+                    strokeWidth = 6 * one
+                    strokeJoin = Paint.Join.ROUND
+                    color = cream.toArgb()
+                    setShadowLayer(9.dp.toPx(), 0f, 3.dp.toPx(), 0x2E000000)
+                }
+                drawIntoCanvas { it.nativeCanvas.drawPath(drop.asAndroidPath(), lifted) }
                 drawPath(drop, teal)
                 drawPath(drop, if (focused) ring else cream, style = Stroke(6 * one, join = StrokeJoin.Round))
             })
