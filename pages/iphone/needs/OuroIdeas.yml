@@ -1,0 +1,5 @@
+targets:
+  Pages:
+    dependencies:
+      - package: OuroUIApple
+        products: [OuroIdeas, OuroIdeasService]
