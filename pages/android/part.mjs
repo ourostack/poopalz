@@ -12,7 +12,7 @@ const USUAL = 60;
 // Seconds measured on GitHub's machines on 2 January 2027. They only keep the parts even, so they needn't be exact.
 const TAKES = {
   WheelTest: 260, FrameTest: 110, HowItWentTest: 75, MeTest: 70, SettingsTest: 60, PalListTest: 60, LooTest: 40, ExportTest: 40,
-  MeTooTest: 35, YourReviewTest: 35, LogBookTest: 27, FirstRunTest: 20, ToiletTest: 17, IdeasTest: 16, PoopingAskTest: 15,
+  MeTooTest: 35, YourReviewTest: 45, LogBookTest: 27, FirstRunTest: 20, ToiletTest: 17, IdeasTest: 16, PoopingAskTest: 15,
 };
 
 /** Every class with a test in it, whatever its file is called, and about how long it takes. */

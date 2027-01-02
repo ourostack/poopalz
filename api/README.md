@@ -234,7 +234,7 @@ npm run dev       # local worker on :8787
 
 ### Two phones
 
-A pull request that changes the app, this API or a check walks two people's first run on two simulators, against this Worker (`.github/workflows/two-phones.yml`). It films both phones in the loo: the films are in the run's `two-phones-Poopalz` artifact. GitHub's Macs can't receive a push, so there the walk checks what the app shows, and coming back to the app stands in for tapping the push. A change to who is told what, or when, also needs the walk with real pushes from Apple, on a physical Mac with a checkout of [ouro-ui-apple](https://github.com/ourostack/ouro-ui-apple) beside this one:
+A pull request that changes the app, this API or a check walks two people's first run on two simulators, against this Worker (`.github/workflows/two-phones.yml`), once its app tests have passed. Most pull requests have merged by then, so a walk that fails after that opens an issue. It films both phones in the loo: the films are in the run's `two-phones-Poopalz` artifact. GitHub's Macs can't receive a push, so there the walk checks what the app shows, and coming back to the app stands in for tapping the push. A change to who is told what, or when, also needs the walk with real pushes from Apple, on a physical Mac with a checkout of [ouro-ui-apple](https://github.com/ourostack/ouro-ui-apple) beside this one:
 
 ```sh
 xcodegen generate && (cd api && npm ci)

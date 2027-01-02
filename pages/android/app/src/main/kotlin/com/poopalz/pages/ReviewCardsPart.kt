@@ -9,9 +9,15 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateTo
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +34,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -35,11 +42,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -67,6 +77,10 @@ import bot.ouro.ui.hx.Ouro
 import bot.ouro.ui.hx.OuroButton
 import bot.ouro.ui.hx.OuroScreenPart
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -83,6 +97,12 @@ internal fun OuroScreenPart.ReviewCardsPart() {
     val places = props["places"] as? String
     val count = cards.size + if (places == null) 0 else 1
     val pager = rememberPagerState { count }
+    val quick = with(LocalDensity.current) { 400.dp.toPx() }
+    val swipes = remember(pager, quick) { OneCardASwipe(pager, quick) }
+    // A screen reader can turn the cards too, and stop a slide as it does.
+    LaunchedEffect(swipes) {
+        snapshotFlow { pager.isScrollInProgress || pager.currentPageOffsetFraction != 0f }.collect { moving -> if (!moving) swipes.next = null }
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val colors = Ouro.look.colors
@@ -95,6 +115,7 @@ internal fun OuroScreenPart.ReviewCardsPart() {
 
     fun go(to: Int): Boolean {
         if (to !in 0 until count) return false
+        swipes.next = null
         scope.launch { if (still) pager.scrollToPage(to) else pager.animateScrollToPage(to) }
         return true
     }
@@ -118,6 +139,7 @@ internal fun OuroScreenPart.ReviewCardsPart() {
                 .height((room * 0.55f).coerceIn(280.dp, 450.dp))
                 .then(if (focused) Modifier.border(3.dp, colors.ring, round) else Modifier),
             pageSpacing = 16.dp,
+            flingBehavior = swipes,
         ) { index ->
             val card = cards.getOrNull(index)
             if (card != null) {
@@ -161,6 +183,44 @@ internal fun OuroScreenPart.ReviewCardsPart() {
             }
         }
     }
+}
+
+/**
+ * Turns a card for every swipe, however soon it follows the last. The pager's own way counts from where the cards are as the finger lifts,
+ * so a swipe while a card is still sliding in would only finish that slide. [quick] is the speed of a swipe, as the pager has it, in pixels a second.
+ */
+private class OneCardASwipe(private val pager: PagerState, private val quick: Float) : TargetedFlingBehavior {
+    /** The card that's sliding in. It's still here when a finger stops the slide. */
+    var next: Int? = null
+
+    override suspend fun ScrollScope.performFling(initialVelocity: Float, onRemainingDistanceUpdated: (Float) -> Unit): Float {
+        val at = pager.currentPage + pager.currentPageOffsetFraction
+        val to = when {
+            abs(initialVelocity) < quick -> at.roundToInt()
+            initialVelocity > 0 -> maxOf(floor(at).toInt(), next ?: 0) + 1
+            else -> minOf(ceil(at).toInt(), next ?: pager.pageCount) - 1
+        }.coerceIn(0, pager.pageCount - 1)
+        next = to
+        val way = (to - at) * (pager.layoutInfo.pageSize + pager.layoutInfo.pageSpacing)
+        var gone = 0f
+        // As the pager's own does, it slides even where animations are off: that is the finger's push running out.
+        withContext(AtItsOwnSpeed) {
+            AnimationState(0f, initialVelocity).animateTo(way, spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 1f)) {
+                // A hard swipe's spring goes past the card and back, and at either end only the way back would move it.
+                val now = value.coerceIn(minOf(0f, way), maxOf(0f, way))
+                scrollBy(now - gone)
+                gone = now
+                onRemainingDistanceUpdated(way - gone)
+                if (gone == way) cancelAnimation()
+            }
+        }
+        next = null
+        return 0f
+    }
+}
+
+private object AtItsOwnSpeed : MotionDurationScale {
+    override val scaleFactor get() = 1f
 }
 
 /** With big words, or on a short screen, it scrolls rather than cut anything off. */
