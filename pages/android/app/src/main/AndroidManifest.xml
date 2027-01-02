@@ -1,5 +1,4 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:label="Poopalz pages" android:theme="@style/Pages" android:name=".PagesApp">
         <activity android:name=".PagesActivity" android:exported="true">
             <intent-filter>
@@ -13,9 +12,5 @@
                 <data android:scheme="poopalz-pages" />
             </intent-filter>
         </activity>
-        <!-- Lets the app somebody shares a picture or an export with open that one file. -->
-        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.shared" android:exported="false" android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared" />
-        </provider>
     </application>
 </manifest>

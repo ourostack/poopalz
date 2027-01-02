@@ -158,7 +158,7 @@ private actor CountingProver: RequestProver {
         StubProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }
         StubProtocol.failures = [.networkConnectionLost]
         try await api.sendSignInCode(to: "ari@example.com", challenge: "abc")
-        try await api.count(.signupDone, build: "1", told: false)
+        try await api.count(.signupDone, build: "1")
         #expect(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "X-App-Proof") } == ["proof1", "proof2", nil])
         let body = String(decoding: try #require(StubProtocol.requests.first?.httpBody), as: UTF8.self)
         #expect(await prover.asked == Array(repeating: "POST /v1/signin/code \(body)", count: 2))
@@ -354,10 +354,15 @@ private actor CountingProver: RequestProver {
         }
     }
 
+    @Test(arguments: [(0, "under_300ms"), (299, "under_300ms"), (300, "under_1s"), (2_999, "under_3s"), (9_999, "under_10s"), (10_000, "longer")])
+    func whatYouDidIsCountedByRoughlyHowLongItTook(ms: Int, took: String) {
+        #expect(ProductEvent.did("drop-log", "worked", ms: ms).rawValue == "did.drop-log.worked.\(took)")
+    }
+
     @Test func countsAndReportsNeverCarryTheToken() async throws {
         let (api, _) = client()
         StubProtocol.handler = { _ in (202, Data(#"{"ok":true}"#.utf8)) }
-        try await api.count(.dropLogged, build: "12", told: false)
+        try await api.count(.dropLogged, build: "12")
         #expect(await api.sendDiagnostic(Data("{}".utf8)) == 202)
         #expect(StubProtocol.requests.count == 2)
         #expect(StubProtocol.requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })
@@ -546,7 +551,7 @@ private actor CountingProver: RequestProver {
 }
 
 @Suite struct Handles {
-    @Test(arguments: [("@Turd_Ferguson ", "turd_ferguson"), ("ARI", "ari"), ("ari-7k2", "ari-7k2")])
+    @Test(arguments: [("@Turd_Ferguson ", "turd_ferguson"), ("ARI", "ari"), ("\u{200B}ari\n", "ari"), ("ari-7k2", "ari-7k2")])
     func cleanedAsStored(input: String, handle: String) {
         #expect(Handle.clean(input) == handle)
         #expect(Handle.problem(handle) == nil)

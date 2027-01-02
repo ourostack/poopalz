@@ -3,7 +3,7 @@ import OuroA2UI
 import OuroHX
 import SwiftUI
 
-/// `App.ReviewCards` in pages/parts/parts.json, as Poopalz/Features/Me/ReviewSheet.swift draws it.
+/// `App.ReviewCards` in pages/parts/App.ReviewCards.json, as Poopalz/Features/Me/ReviewSheet.swift draws it.
 struct ReviewCardsPart: View {
     let part: OuroScreenPartContent
 

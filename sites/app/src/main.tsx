@@ -4,14 +4,12 @@ import { OuroScreen, type OuroScreenProps } from "@/components/ouro/ouro-screen/
 import { PageSection, PageShell } from "@/components/ouro/page-shell/page-shell";
 import { screenCatalog, type ComposedNode } from "@/lib/ouro/a2ui-core";
 import { openBrain, type Brain } from "./brain";
-import { ReviewCards } from "./review-cards";
-import { PlayContext, Throwing } from "./throwing";
-import { Wheel } from "./wheel";
+import { DrawContext } from "./draw";
+import { components } from "./lists";
 import parts from "../../../pages/parts/parts.json";
 import "./index.css";
 
 const catalog = screenCatalog(parts as unknown as Parameters<typeof screenCatalog>[0]);
-const components = { "App.ReviewCards": ReviewCards, "App.Throwing": Throwing, "App.Wheel": Wheel };
 
 function Screen(props: Pick<OuroScreenProps, "tree" | "onEvent">) {
   return (
@@ -40,10 +38,10 @@ function Pages({ brain }: { brain: Brain }) {
     if (say) setSaid((was) => (was === say ? `${say}\u00a0` : say));
   }, [page]);
   return (
-    <PlayContext value={brain.play}>
+    <DrawContext value={brain.draw}>
       <Screen tree={page.tree} onEvent={({ id, event, value }) => brain.tell({ type: "event", id, event, value }).tree} />
       <p role="status" className="sr-only">{said}</p>
-    </PlayContext>
+    </DrawContext>
   );
 }
 

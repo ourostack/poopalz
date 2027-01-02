@@ -71,6 +71,8 @@ struct FirstRun: Page {
     // MARK: What happens
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
+        // It has one job at a time, and these are about other pages' work.
+        if ["again", "due", "news", "errand"].contains(event.name) { return nil }
         if event.name == "shown" { pingsAreOld = true }
         return lookAtPings(after: heard(event, now: now))
     }

@@ -32,7 +32,7 @@ public class FirstRunTest {
     }
 
     private void open(String link) throws Exception {
-        phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/" + link + " com.poopalz.pages");
+        App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/" + link + " com.poopalz.pages");
     }
 
     @Test
@@ -56,7 +56,7 @@ public class FirstRunTest {
             phone.findObject(By.res(Pattern.compile(".*:id/permission_allow_button"))).click();
             assertTrue("it stayed on the page", phone.wait(Until.gone(By.text("You and Noa are a duo!")), 30_000));
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }

@@ -34,6 +34,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: "drop", actions: few, intentIdentifiers: [])])
         let model = model
         AppDependencyManager.shared.add(dependency: model)
+        // The unit tests run inside the app, and what they do isn't somebody using it.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            OuroReports.onActionReport { report in Task { @MainActor in model.telemetry.did(report) } }
+        }
         OpenWheelIntent.open = { [model] in model.openWheel() }
         return true
     }

@@ -22,7 +22,7 @@ public class WheelTest {
     /** The page is taller than the screen, so what isn't there yet may be further down or up. */
     private void see(String words) {
         for (int tries = 0; tries < 12; tries++) {
-            if (phone.wait(Until.hasObject(By.text(words)), tries == 0 ? 30_000 : 1_000)) return;
+            if (tries == 0 ? Seen.here(phone, By.text(words)) : phone.wait(Until.hasObject(By.text(words)), 1_000)) return;
             // Down the edge, because a finger on the wheel turns it.
             int edge = phone.getDisplayWidth() / 40, high = phone.getDisplayHeight() * 2 / 5, low = phone.getDisplayHeight() * 3 / 5;
             phone.swipe(edge, tries < 6 ? low : high, edge, tries < 6 ? high : low, 20);
@@ -65,9 +65,16 @@ public class WheelTest {
     public void droppingOne() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
             see("To all 2 pals");
             picture(look);
+            // He wakes, moves and says things, and is still there after a poke and a pull.
+            phone.wait(Until.hasObject(By.descStartsWith("Your poo")), 10_000);
+            Rect him = phone.findObject(By.descStartsWith("Your poo")).getVisibleBounds();
+            phone.click(him.centerX(), him.centerY());
+            picture(look + "-poked");
+            phone.swipe(him.centerX(), him.centerY(), him.centerX() + him.width() / 4, him.centerY(), 30);
+            assertTrue("he left", phone.wait(Until.hasObject(By.descStartsWith("Your poo")), 10_000));
             // By its inner edge, where a square middle would reach.
             Point inner = at(-5, 0.33);
             phone.click(inner.x, inner.y);
@@ -92,6 +99,7 @@ public class WheelTest {
             Still.wait(phone, By.desc("Send, with #stanky"));
             phone.findObject(By.desc("Send, with #stanky")).click();
             press("Flush 🚽");
+            see("Quick question, just down there. No ads. Ever.");
             see("Want to know when your pals poo?");
             see("Not now");
             picture(look + "-pings");
@@ -103,13 +111,28 @@ public class WheelTest {
             // Opened again by a link that names a kind, it still knows the last line sent.
             Thread.sleep(1000);
             phone.executeShellCommand("am force-stop com.poopalz.pages");
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop?kind=stanky&idea=yours com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop?kind=stanky&idea=yours com.poopalz.pages");
             sees("Send, with #stanky");
             see("“🦨 A skunk just complimented Sam.\u00a0😷”");
             see("Your idea: a poo with a little hat");
             picture(look + "-idea");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
+        }
+    }
+
+    @Test
+    public void standingStill() throws Exception {
+        phone.executeShellCommand("settings put global animator_duration_scale 0");
+        try {
+            phone.executeShellCommand("cmd uimode night no");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
+            see("To all 2 pals");
+            assertTrue("he isn't there", phone.wait(Until.hasObject(By.descStartsWith("Your poo")), 10_000));
+            picture("still-light");
+        } finally {
+            phone.executeShellCommand("settings put global animator_duration_scale 1");
+            App.clear(phone);
         }
     }
 }

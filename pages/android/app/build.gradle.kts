@@ -1,7 +1,15 @@
 // The pages in Packages/PoopalzPages, drawn by Ouro UI for Android. For trying them: nothing here goes to people.
+import com.android.ide.common.vectordrawable.Svg2Vector
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+// What a page needs in AndroidManifest.xml is a file of its own in src/main/manifests.
+androidComponents {
+    onVariants { variant ->
+        fileTree("src/main/manifests").files.sorted().forEach { variant.sources.manifests.addStaticManifestFile(it.path) }
+    }
 }
 android {
     namespace = "com.poopalz.pages"
@@ -23,4 +31,26 @@ android {
     sourceSets { getByName("main") { assets.directories.add("../../parts") } }
     lint { checkReleaseBuilds = false }
 }
-dependencies { implementation("bot.ouro.ui:ouro-app:0.28.2") }
+/** Android can't draw an SVG, so this makes drawables of the iPhone app's pals with the converter Android Studio uses. */
+abstract class PalDrawables : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val art: ConfigurableFileCollection
+    @get:OutputDirectory abstract val made: DirectoryProperty
+
+    @TaskAction fun make() {
+        val root = made.get().asFile.apply { deleteRecursively() }
+        for (svg in art.files) {
+            val name = svg.nameWithoutExtension
+            val folder = root.resolve(if (name.endsWith("-night")) "drawable-night" else "drawable").apply { mkdirs() }
+            val file = folder.resolve(name.removeSuffix("-night").replace(Regex("(?<!^)[A-Z]"), "_$0").lowercase() + ".xml")
+            val trouble = file.outputStream().use { Svg2Vector.parseSvgToXml(svg.toPath(), it) }
+            check(file.length() > 0) { "${svg.name}: $trouble" }
+        }
+    }
+}
+val palDrawables = tasks.register<PalDrawables>("palDrawables") {
+    art.from(fileTree("../../../Poopalz/Resources/Assets.xcassets") { include("Pose*.imageset/*.svg") })
+}
+androidComponents {
+    onVariants { it.sources.res?.addGeneratedSourceDirectory(palDrawables, PalDrawables::made) }
+}
+dependencies { implementation("bot.ouro.ui:ouro-app:0.35.0") }

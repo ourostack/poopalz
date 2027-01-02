@@ -5,7 +5,7 @@ export default async function ({ page, see, picture }) {
   await page.getByRole("heading", { name: "Your loo", exact: true, level: 1 }).waitFor();
   await see("TRIPLE POOP!");
   await see("Maya and 2 others are in here with you");
-  await see("☕️ Maya");
+  await see("Here: you, Maya, having a coffee one, Felix, Priya, phone away, and Maya's pal");
   await picture();
   await page.clock.runFor("00:05");
   await see("3 pooping, 1 watching");
@@ -37,4 +37,13 @@ export default async function ({ page, see, picture }) {
   await see("Dropped! 💩");
   await page.clock.runFor("00:04");
   await picture("alone");
+  await page.goto("/loo?people=12");
+  await see("Here: you, Maya, having a coffee one, Felix, Priya, phone away, 4 of Felix's pals, Maya's pal, and 3 others");
+  await see("Maya and 9 others are in here with you");
+  const faces = page.locator('[data-ouro-screen-node="loo-here"]');
+  await faces.getByText("+5", { exact: true }).waitFor();
+  await picture("crowd");
+  // A wider window has room for them all.
+  await page.setViewportSize({ width: 700, height: 852 });
+  await faces.getByText("+5", { exact: true }).waitFor({ state: "detached" });
 }

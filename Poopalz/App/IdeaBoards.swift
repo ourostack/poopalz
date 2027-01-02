@@ -1,6 +1,7 @@
 import Foundation
 import OuroIdeas
 import OuroIdeasService
+import PoopalzCore
 
 /// "Got an idea?": the screens and the calls are Ouro UI's. Poopalz brings its questions and whose board it is.
 struct IdeaBoards: Sendable {
@@ -8,11 +9,7 @@ struct IdeaBoards: Sendable {
     /// same ideas, and whoever signs in next on this one doesn't.
     var store: @Sendable (_ code: String) -> IdeasStore
 
-    static let words = IdeasWords(
-        app: "Poopalz",
-        questions: ["is there a poo missing from the wheel?", "what do you wish your pals could see?", "what bugs you every single time?",
-                    "what would make you laugh on the loo?", "what do you keep looking for and not finding?"],
-        readBy: ["Cloudflare"])
+    static let words = IdeasWords(app: IdeaBoard.app, questions: IdeaBoard.questions, readBy: IdeaBoard.readBy)
 
     /// The board called `board` on our own service.
     static func service(_ board: String, at address: URL) -> IdeaBoards {
@@ -30,13 +27,6 @@ struct IdeaBoards: Sendable {
         let board = PretendIdeas(offline: offline, finished: finished)
         return IdeaBoards { _ in board.store }
     }
-}
-
-/// Where in Poopalz a finished idea can open, by the name our service knows the place by. "Show me" on the board goes there, and
-/// an `IdeaCaption` under the thing says "Your idea", or once "New: more outfits". For something new, add its place here, say in
-/// `AppModel.show(_:)` how to get there, and put the caption under it as the wheel does.
-enum IdeaPlace: String {
-    case wheel
 }
 
 extension IdeasStore {

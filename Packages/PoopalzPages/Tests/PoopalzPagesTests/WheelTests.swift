@@ -1,5 +1,5 @@
 import Foundation
-import PoopalzRules
+@testable import PoopalzRules
 import Testing
 @testable import PoopalzPages
 
@@ -14,7 +14,7 @@ import Testing
         #expect(said("drop-wheel", wheel, "chosen") == "stanky")
         #expect(said("drop-line", wheel) == "“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”")
         send(&wheel)
-        #expect(wheel.takeGo() == .open("loo", given: .fields(["kind": .text("stanky"), "pals": .number(5)])))
+        #expect(wheel.takeGo() == .open("loo", given: .fields(["kind": .text("stanky"), "pals": .number(5), "name": "Sam"])))
     }
 
     @Test func theWheelHasEveryKindButTheOnesThatCameOff() throws {
@@ -116,7 +116,7 @@ import Testing
         send(&wheel)
         let line = said("drop-line", wheel)
         press("drop-brewing", &wheel)
-        #expect(wheel.takeGo() == .open("loo", given: .fields(["kind": .text("warning"), "pals": .number(5)])))
+        #expect(wheel.takeGo() == .open("loo", given: .fields(["kind": .text("warning"), "pals": .number(5), "name": "Sam"])))
         #expect(said("drop-how", wheel) == nil && said("drop-line", wheel) == line)
         send(&wheel)
         #expect(said("drop-how", wheel) != nil)
@@ -252,19 +252,19 @@ import Testing
         let asked = shown(&wheel)
         press("drop-write", &wheel)
         write("Two", 1, &wheel)
-        #expect(wheel.hear(Event(id: "drop-wheel", name: "send"), now: now) == nil)
+        let early = wheel.hear(Event(id: "drop-wheel", name: "send"), now: now)
         serve(asked, &wheel, &phone)
+        serve(early, &wheel, &phone)
         #expect(phone["poopalz.ownWords"] == .list(["Two", "One", "Three"]))
     }
 
     @Test func whatCannotBeReadIsNeverSavedOver() {
         var phone: [String: Value] = ["poopalz.ownWords": .list(["One"])], wheel = Wheel(name: "Sam", pals: five)
-        let asked = shown(&wheel)
-        #expect(asked != nil && wheel.answer(asked!.id, .failed("locked"), now: now)?.id != asked?.id)
+        serve(shown(&wheel), &wheel, &phone, locked: "poopalz.ownWords")
         press("drop-write", &wheel)
         write("Two", 1, &wheel)
         let again = wheel.hear(Event(id: "drop-wheel", name: "send"), now: now)
-        #expect(again == asked)
+        #expect(again?.work == .ask(kind: "setting-read", input: .fields(["key": "poopalz.ownWords"])))
         serve(again, &wheel, &phone)
         #expect(phone["poopalz.ownWords"] == .list(["Two", "One"]))
     }
@@ -300,6 +300,88 @@ import Testing
         try does("press", "back")
         try does("send", "drop-wheel", now: 5000)
         #expect(saved == ["poopalz.ownWords", "poopalz.lastLines"])
+    }
+
+    /// The poo in the middle has views on all of this, and only knows what the wheel says.
+    @Test func theWheelSaysWhatYoureDoing() throws {
+        var phone: [String: Value] = ["pings": "neverAsked"], wheel = Wheel(name: "Sam", pals: five)
+        func around() throws -> PooStage.Around { try JSONDecoder().decode(PooStage.Around.self, from: Data(#require(said("drop-wheel", wheel, "around")).utf8)) }
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(try around() == .init())
+        press("drop-another", &wheel)
+        press("drop-write", &wheel)
+        write("Gone", 1, &wheel)
+        #expect(try around() == .init(rolls: 1, letters: 4, hasWords: true))
+        press("drop-written", &wheel)
+        #expect(try around() == .init(rolls: 1, hasWords: true))
+        drop(&wheel, &phone)
+        #expect(try around() == .init(isAsking: true))
+        _ = wheel.hear(Event(id: "drop-no-ping", name: "press"), now: now)
+        #expect(try around() == .init())
+    }
+
+    // MARK: What the poo remembers
+
+    private func around(_ wheel: Wheel) throws -> PooStage.Around { try JSONDecoder().decode(PooStage.Around.self, from: Data(#require(said("drop-wheel", wheel, "around")).utf8)) }
+
+    private func remembers(_ keeps: PooStage.Keeps, _ wheel: inout Wheel) throws -> Job? {
+        wheel.hear(Event(id: "drop-wheel", name: "remember", value: .fields(["what": .text(String(decoding: try JSONEncoder().encode(keeps), as: UTF8.self))])), now: now)
+    }
+
+    private func said(_ lines: [String: [Int]]) -> Show.Memory {
+        var memory = Show.Memory()
+        memory.said = lines
+        return memory
+    }
+
+    /// Kept as the iPhone app keeps it, which is JSON as data.
+    private func bytes(_ memory: Show.Memory) throws -> Value { .fields(["$bytes": .text(try JSONEncoder().encode(memory).base64EncodedString())]) }
+
+    private func kept(_ phone: [String: Value]) throws -> Show.Memory? {
+        try phone["poopalz.show"]?["$bytes"]?.text.flatMap { Data(base64Encoded: $0) }.map { try JSONDecoder().decode(Show.Memory.self, from: $0) }
+    }
+
+    @Test func whatThePooRemembersIsThereTheNextTime() throws {
+        var phone: [String: Value] = ["poopalz.show": try bytes(said(["quiet": [1]])), "poopalz.showSpecial": "Old"], wheel = Wheel(name: "Sam", pals: five)
+        #expect(try around(wheel).isReading)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(try around(wheel) == .init(memory: said(["quiet": [1]]), special: "Old"))
+        serve(try remembers(.init(memory: said(["quiet": [1, 2]]), special: "New"), &wheel), &wheel, &phone)
+        #expect(try kept(phone) == said(["quiet": [1, 2]]) && phone["poopalz.showSpecial"] == "New")
+        // He says it again each time he's shown, and that saves nothing.
+        #expect(try remembers(.init(memory: said(["quiet": [1, 2]]), special: "New"), &wheel) == nil)
+        var next = Wheel(name: "Sam", pals: five)
+        serve(shown(&next), &next, &phone)
+        #expect(try around(next) == .init(memory: said(["quiet": [1, 2]]), special: "New"))
+    }
+
+    @Test func whatCannotBeReadYetIsNotLost() throws {
+        var phone: [String: Value] = ["poopalz.show": try bytes(said(["quiet": [1]]))], wheel = Wheel(name: "Sam", pals: five)
+        let before = phone
+        serve(shown(&wheel), &wheel, &phone, locked: "poopalz.show")
+        // He comes in all the same.
+        #expect(try around(wheel) == .init())
+        serve(try remembers(.init(memory: said(["quiet": [4]])), &wheel), &wheel, &phone, locked: "poopalz.show")
+        #expect(phone == before)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(try kept(phone) == said(["quiet": [1, 4]]))
+        #expect(try around(wheel).memory == said(["quiet": [1, 4]]))
+    }
+
+    @Test func whatIsDamagedStartsAgain() throws {
+        var phone: [String: Value] = ["poopalz.show": .fields(["$bytes": "AP8="])], wheel = Wheel(name: "Sam", pals: five)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(try around(wheel) == .init())
+        serve(try remembers(.init(memory: said(["quiet": [4]])), &wheel), &wheel, &phone)
+        #expect(try kept(phone) == said(["quiet": [4]]))
+    }
+
+    @Test func somebodyNewIsNewUntilTheyDropOne() throws {
+        var phone: [String: Value] = [:], wheel = Wheel(name: "Sam", pals: five)
+        serve(wheel.hear(Event(id: "drop", name: "shown", value: .fields(["first": "yes"])), now: now), &wheel, &phone)
+        #expect(try around(wheel).isFirst)
+        send(&wheel)
+        #expect(try !around(wheel).isFirst)
     }
 
     // MARK: Pings, and an idea that's in
@@ -379,6 +461,84 @@ import Testing
         #expect(said("drop-idea", wheel) == nil && said("drop-pings-question", wheel) != nil)
     }
 
+    // MARK: Who is signed in
+
+    /// As today's app saves them: `poopalz.account` and `poopalz.pals` as data, which a phone reads as `$bytes`.
+    private func signedIn(_ id: String = "riley", signIns: String = #"["apple"]"#, kept: String? = nil) -> [String: Value] {
+        func data(_ json: String) -> Value { .fields(["$bytes": .text(Data(json.utf8).base64EncodedString())]) }
+        var phone = ["poopalz.account": data(#"{"findable":false,"handle":"\#(id)","id":"\#(id)","inviteCode":"abc","name":"\#(id.capitalized)","signIns":\#(signIns)}"#), "api-token": "t0ken"]
+        phone["poopalz.pals"] = kept.map(data)
+        return phone
+    }
+    private let kimAndLee = #"{"pals":[{"id":"kim","name":"Kim","since":"2026-12-22T14:05:09.120Z","streak":2},{"id":"lee","name":"Lee"}],"requests":[],"invites":[],"suggestions":[]}"#
+
+    @Test func itsYouAndYourPalsOnceYoureSignedIn() {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee)
+        #expect(said("drop-who", wheel) == "To all 2 pals" && said("drop-line", wheel)?.contains("Riley") == true)
+        press("drop-choose", &wheel)
+        #expect(said("drop-pal-kim", wheel) == "Kim" && said("drop-pal-felix", wheel) == nil)
+    }
+
+    @Test(arguments: [nil, #"[{"id":"kim","name":"Kim","since":"2026-12-22T14:05:09.120Z"}]"#])
+    func untilItKnowsAllYourPalsItNeverSaysYouHaveNoneOrOne(kept: String?) {
+        var phone = signedIn(kept: kept), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(said("drop-who", wheel) == "To all your pals" && said("drop-wheel", wheel, "action") == "Send")
+        #expect(said("drop-brewing", wheel) == "One brewing? Warn them\u{00A0}🚨" && said("drop-line", wheel) != nil)
+        var sending = wheel
+        send(&sending)
+        #expect(sending.takeGo() == .open("loo", given: .fields(["kind": "goodOl", "pals": .number(-1), "name": "Riley"])))
+        press("drop-pal-kim", &wheel)
+        #expect(said("drop-who", wheel) == (kept == nil ? "To all your pals" : "To Kim"))
+        serve(shown(&wheel), &wheel, &phone, server: #"{"pals":[]}"#)
+        #expect(said("drop-who", wheel) == "No pals yet. It still goes in your log.")
+    }
+
+    @Test func aServerThatCannotBeReachedTakesNoPalsAway() {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee)
+        serve(shown(&wheel), &wheel, &phone)
+        press("drop-pal-kim", &wheel)
+        #expect(said("drop-who", wheel) == "To Kim")
+    }
+
+    /// The first one's list is still on its way when the second signs in.
+    @Test func nobodyGetsAnotherPersonsPals() throws {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee)
+        press("drop-pal-kim", &wheel)
+        let late = serve(shown(&wheel), &wheel, &phone, holds: true)
+        phone = signedIn("noa")
+        func isNoas() -> Bool { said("drop-who", wheel) == "To all your pals" && said("drop-line", wheel)?.contains("Noa") == true }
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(isNoas())
+        serve(wheel.answer(try #require(late).id, answered(kimAndLee), now: now), &wheel, &phone)
+        #expect(isNoas())
+        phone = [:]
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(said("drop-who", wheel) == "To all 2 pals" && said("drop-line", wheel)?.contains("Sam") == true)
+    }
+
+    @Test func aPhoneThatCannotSayWhoYouAreShowsNobodyMadeUp() {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone, locked: "poopalz.account")
+        #expect(said("drop-who", wheel) == "To all your pals" && said("drop-line", wheel)?.contains("Your pal") == true)
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee)
+        #expect(said("drop-line", wheel)?.contains("Riley") == true)
+        serve(shown(&wheel), &wheel, &phone, locked: "poopalz.account")
+        #expect(said("drop-line", wheel)?.contains("Riley") == true)
+    }
+
+    /// Today's app asks somebody with an account from before sign-in to sign in.
+    @Test func anAccountWithNoWayToSignInIsNobody() {
+        var phone = signedIn(signIns: "[]"), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(said("drop-line", wheel)?.contains("Sam") == true)
+    }
+
+    private func answered(_ body: String) -> Outcome { .value(.fields(["status": .number(200), "body": .number(0)]), bytes: [Data(body.utf8)]) }
+
     /// Sends one and comes back from its loo.
     private func drop(_ wheel: inout Wheel, _ phone: inout [String: Value], look: Bool = true) {
         let job = wheel.hear(Event(id: "drop-wheel", name: "send"), now: now.addingTimeInterval(-10))
@@ -391,19 +551,32 @@ import Testing
     private func offered(_ wheel: Wheel) -> [Prop?] { nodes(wheel.page(now: now)).filter { $0.id.hasPrefix("drop-said-") }.map(\.props["label"]) }
 
     /// Does what the page asks for, and whatever it asks for next, as a phone that keeps settings would.
-    private func serve(_ job: Job?, _ wheel: inout Wheel, _ phone: inout [String: Value], locked: String? = nil) {
+    /// With no `server`, there's no signal. One that `holds` its answer back returns the job.
+    @discardableResult
+    private func serve(_ job: Job?, _ wheel: inout Wheel, _ phone: inout [String: Value], locked: String? = nil, server: String? = nil, holds: Bool = false) -> Job? {
         var next = job
         while let job = next {
+            if case .ask("request", let input, _) = job.work {
+                if holds { return job }
+                #expect(input["url"] == "https://api.poopalz.com/v1/pals" && input["headers"]?["authorization"] == "Bearer t0ken")
+                next = wheel.answer(job.id, server.map(answered) ?? .failed("offline"), now: now)
+                continue
+            }
+            if case .ask("key-read", let input, _) = job.work, let token = phone[input["key"]?.text ?? ""]?.text {
+                next = wheel.answer(job.id, .value(.number(0), bytes: [Data(token.utf8)]), now: now)
+                continue
+            }
             if case .ask("App.Pings", _, _) = job.work {
                 next = wheel.answer(job.id, phone["pings"].map { .value(.fields(["pings": $0]), bytes: []) } ?? .failed("unsupported"), now: now)
                 continue
             }
-            guard case .ask(let kind, let input, _) = job.work, let key = input["key"]?.text else { Issue.record("asked for \(job)"); return }
+            guard case .ask(let kind, let input, _) = job.work, let key = input["key"]?.text else { Issue.record("asked for \(job)"); return nil }
             var outcome = Outcome.value(.nothing, bytes: [])
             if kind == "setting-write" { phone[key] = input["value"] } else { outcome = phone[key].map { .value($0, bytes: []) } ?? .failed("missing") }
             if key == locked { outcome = .failed("locked") }
             next = wheel.answer(job.id, outcome, now: now)
         }
+        return nil
     }
 
     private func write(_ words: String, _ edit: Int, _ wheel: inout Wheel) {

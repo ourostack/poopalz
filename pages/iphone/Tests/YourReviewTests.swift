@@ -1,12 +1,12 @@
 import XCTest
 
 @MainActor final class YourReviewTests: XCTestCase {
-    private let app = XCUIApplication()
+    private let app = XCUIApplication.fresh()
     private let look = ProcessInfo.processInfo.environment["LOOK"] ?? "light"
 
     func testGoingThroughTheCards() {
         continueAfterFailure = false
-        app.launch()
+        // The link starts it. It starts again for sharing, and a third quick start can be refused.
         app.open(URL(string: "poopalz-pages://open/review")!)
         see(app.staticTexts["Your 2026"])
         var card = shows("42 poos")
