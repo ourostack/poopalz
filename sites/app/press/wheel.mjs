@@ -64,6 +64,14 @@ export default async function ({ page, see, picture }) {
   for (const [one, other] of [[page.getByText("To all 2 pals", { exact: true }), button("Pick who gets it")], [button("🎲 Another line"), button("Write your own")]]) {
     if (Math.abs(await middleOf(one) - await middleOf(other)) > 4) throw new Error(`Not side by side: ${one} and ${other}`);
   }
+  await press("Write your own");
+  await page.getByLabel("Your own words").fill("Clear the hall");
+  await page.waitForTimeout(600);
+  await picture("writing");
+  await press("Done writing");
+  await see("“Clear the hall”");
+  await press("🎲 Another line");
+  await button("Write your own").waitFor();
   await press("Pick who gets it");
   await press("Maya");
   await see("To Maya");
@@ -74,12 +82,14 @@ export default async function ({ page, see, picture }) {
   const flush = async () => {
     await press("Flush 🚽");
     await see("Want to know when your pals poo?");
+    await see("Quick question, just down there. No ads. Ever.");
   };
   const down = () => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await flush();
   await down();
   await picture("pings");
   await press("Not now");
+  await see("Lovely. Where were we?");
   await page.getByText("How was the one").waitFor();
   // Its first taps are taken for ones meant for the loo.
   await page.waitForTimeout(1000);

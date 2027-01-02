@@ -21,7 +21,7 @@ function slice(width: number) {
 
 /** `App.Wheel` in pages/parts/App.Wheel.json, as Poopalz/Features/Wheel/PooWheel.swift turns and draws it. */
 export function Wheel({ node, emit }: OuroScreenPartProps) {
-  const { label, options, names, marks, tags, fills, chosen, action, prompt, poo: owner, alone } = node.props as Record<"options" | "names" | "marks" | "tags" | "fills", string[]> & Record<"label" | "chosen" | "action", string> & { prompt?: string; poo?: string; alone?: boolean };
+  const { label, options, names, marks, tags, fills, chosen, action, prompt, poo: owner, alone, around } = node.props as Record<"options" | "names" | "marks" | "tags" | "fills", string[]> & Record<"label" | "chosen" | "action", string> & { prompt?: string; poo?: string; alone?: boolean; around?: string };
   const count = options.length;
   const [rotation, setRotation] = useState(() => stopFor(Math.max(0, options.indexOf(chosen)), 0, count));
   /** Where it's settling, which is already the one that's picked. */
@@ -40,7 +40,7 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
   const turn = (to: number) => setRotation((at.current = to));
   /** The kind a ring turned this far is on. */
   const kindAt = (to: number) => options[onTop(to, count)]!;
-  const poo = usePoo(owner, alone ?? false, () => kindAt(at.current));
+  const poo = usePoo(owner, alone ?? false, around, () => kindAt(at.current));
   const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function halt() {
