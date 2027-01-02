@@ -67,10 +67,13 @@ public struct Inviter: Codable, Sendable, Equatable {
 }
 
 extension String {
-    var trimmed: String {
+    /// Without the spaces and line breaks around it.
+    public var trimmed: String {
+        // A zero-width space can come along with a paste.
+        func isBlank(_ letter: Character?) -> Bool { letter?.isWhitespace == true || letter == "\u{200B}" }
         var text = self[...]
-        while text.first?.isWhitespace == true { text.removeFirst() }
-        while text.last?.isWhitespace == true { text.removeLast() }
+        while isBlank(text.first) { text.removeFirst() }
+        while isBlank(text.last) { text.removeLast() }
         return String(text)
     }
 }
