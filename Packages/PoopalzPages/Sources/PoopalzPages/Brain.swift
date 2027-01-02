@@ -63,6 +63,9 @@ public struct Brain {
     /// One that came while somebody's things were being erased, which a new page would have stopped halfway. It opens after.
     private var held: URL?
     private var isErasing: Bool { (open.last?.page as? Leaving)?.isErasing == true }
+    private var counts = Counts()
+    /// Pages are numbered from 1.
+    private static let forCounts = 0
 
     private let find: @Sendable (String, Value, Date) -> (any Page)?
 
@@ -80,7 +83,11 @@ public struct Brain {
         let newest = opened
         var bytes: [Data] = []
         var written: [Job.Written] = []
-        if message.type == "start" { (open, working, held) = ([], [:], nil) }
+        if message.type == "start" {
+            (open, working, held) = ([], [:], nil)
+            counts.started(now: now)
+        }
+        if message.type == "life" { if message.state == "foreground" { counts.cameUp(now: now) } else { counts.wentAway(now: now) } }
         // A link's path names the page it opens, whether it started the app or came later. One that is open already stays as
         // it is, with what was typed in it.
         var link = (message.type == "device" && message.change == "link" ? message.value?.text : message.link).flatMap { URL(string: $0) }
@@ -88,7 +95,7 @@ public struct Brain {
         follow(link, now: now)
         if open.isEmpty { start(Pages.first, now: now) }
 
-        var job: Job?
+        var job: Job?, counting: Job.Work?
         var at = open.count - 1
         switch (message.type, message.id) {
         case ("event", "back"?) where message.event == "press": go(.back(), from: at, &written, &bytes, now: now)
@@ -98,9 +105,13 @@ public struct Brain {
             job = open[at].page.hear(Event(id: id, name: message.event ?? "", value: message.value ?? .nothing), now: now)
         case ("answer", let id?):
             // The page that asked may be under another by now, or gone.
-            if let asked = working.removeValue(forKey: id), let place = open.firstIndex(where: { $0.number == asked.page }) {
+            guard let asked = working.removeValue(forKey: id) else { break }
+            let outcome = outcome(of: asked.job.work, message.result, packet.bytes)
+            if asked.page == Self.forCounts {
+                counting = counts.answer(outcome, now: now)
+            } else if let place = open.firstIndex(where: { $0.number == asked.page }) {
                 at = place
-                job = open[at].page.answer(asked.job.id, outcome(of: asked.job.work, message.result, packet.bytes), now: now)
+                job = open[at].page.answer(asked.job.id, outcome, now: now)
             }
         default: break
         }
@@ -148,6 +159,7 @@ public struct Brain {
         // What one heard may have opened another.
         showNew()
         for at in open.indices { errandsDone += open[at].page.takeErrandsDone() }
+        if let work = counting ?? counts.next() { ask(Job(id: "counts", work: work), for: Self.forCounts, &written, &bytes) }
         defer { errandsDone = [] }
         let focus = open[open.count - 1].page.takeFocus(), say = open[open.count - 1].page.takeSay()
         let wakeAt = open.flatMap { [$0.page.nextChange(after: now), $0.page.nextWork(after: now).map { max($0, now.addingTimeInterval(1)) }] }.compactMap { $0 }.min().map(Self.milliseconds)
@@ -158,13 +170,19 @@ public struct Brain {
     /// Hands the host what a page asks for, and goes where it sends the person.
     private mutating func settle(_ job: Job?, _ place: Int, _ written: inout [Job.Written], _ bytes: inout [Data], now: Date) {
         if let job {
-            jobs += 1
-            let id = "job-\(jobs)"
-            working[id] = (job, open[place].number)
-            written.append(Job(id: id, work: job.work).written(bytes: &bytes))
+            if case .ask("setting-write", .fields(let setting), _) = job.work, setting["key"] == .text(Settings.offKey), setting["value"] == .flag(true) { counts.turnedOff() }
+            ask(job, for: open[place].number, &written, &bytes)
         }
+        counts.add(open[place].page.takeCounts())
         errandsDone += open[place].page.takeErrandsDone()
         if let go = open[place].page.takeGo() { self.go(go, from: place, &written, &bytes, now: now) }
+    }
+
+    private mutating func ask(_ job: Job, for page: Int, _ written: inout [Job.Written], _ bytes: inout [Data]) {
+        jobs += 1
+        let id = "job-\(jobs)"
+        working[id] = (job, page)
+        written.append(Job(id: id, work: job.work).written(bytes: &bytes))
     }
 
     private struct Teller: Equatable { var number: Int, tab: Frame.Tab? = nil }

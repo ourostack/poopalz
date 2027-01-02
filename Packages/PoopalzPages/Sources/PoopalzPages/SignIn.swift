@@ -29,6 +29,7 @@ struct SignIn: Page {
     private(set) var token: String?
     /// Whether that account was made just now.
     private(set) var isNew = false
+    private var counts: [ProductEvent] = []
     /// The account was made, but pals can't find them yet, as they were told they could.
     private(set) var isStillHidden = false
     /// Where typing should go next. Read it once.
@@ -165,6 +166,7 @@ struct SignIn: Page {
             let me = try? JSONDecoder().decode(Value.self, from: body)
             // First run says it to our server again while it's open. After that only today's iPhone app does, from this.
             if isStillHidden, let id = me?["id"]?.text { saves.add([.save(setting: SavedAccount.findableToSend(id), .flag(true))]) }
+            counts.append(.signupDone)
             return keep(me, token)
         default: return fail(waiting.for, outcome)
         }
@@ -282,6 +284,11 @@ struct SignIn: Page {
         let id = "signin-\(jobs)"
         waiting = (id, what)
         return Job(id: id, work: work)
+    }
+
+    mutating func takeCounts() -> [ProductEvent] {
+        defer { counts = [] }
+        return counts
     }
 
     /// Where to put the typing, once.

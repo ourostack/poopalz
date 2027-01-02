@@ -3,6 +3,7 @@ import FoundationEssentials
 #else
 import Foundation
 #endif
+import PoopalzRules
 
 /// Something a person did to a part of the page, by the part's id. A page also hears one called `shown`, with its own name for the
 /// id: when it opens, when the app comes back to the front with it on the screen, and when a link names it. `value` is then what
@@ -62,6 +63,8 @@ protocol Page {
     mutating func takeNews() -> Value?
     /// The errands it has dealt with, by their ids, read once. The host forgets each when the saves asked for so far have worked.
     mutating func takeErrandsDone() -> [String]
+    /// What to add to the day's totals, read once. Nothing is sent while the person has that off.
+    mutating func takeCounts() -> [ProductEvent]
 }
 
 extension Page {
@@ -74,6 +77,7 @@ extension Page {
     func nextWork(after now: Date) -> Date? { nil }
     mutating func takeNews() -> Value? { nil }
     mutating func takeErrandsDone() -> [String] { [] }
+    mutating func takeCounts() -> [ProductEvent] { [] }
 }
 
 /// A page nobody has described yet. A button with the id `back` goes back on any page.

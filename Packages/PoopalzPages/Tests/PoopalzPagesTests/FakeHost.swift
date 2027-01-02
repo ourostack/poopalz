@@ -90,17 +90,20 @@ struct FakeHost {
         for asked in jobs {
             let input = try #require(asked["input"] as? [String: Any]), id = try #require(asked["id"] as? String), kind = try #require(asked["kind"] as? String)
             if let url = input["url"] as? String { requests.append("\(input["method"] as? String ?? "GET") \(url.replacingOccurrences(of: "https://api.poopalz.com", with: ""))") }
-            if phoneAnswers, let said = try keeps(kind, input, reply.bytes) {
+            let said = try phoneAnswers ? keeps(kind, input, reply.bytes) ?? phoneSays(kind, input).map { ($0, []) } : nil
+            if let said {
+                let waiting = job, focus = focus, say = last["say"]
                 try tell(["type": "answer", "id": id, "result": said.result], bytes: said.bytes)
-            } else if phoneAnswers, let said = phoneSays(kind, input) {
-                try tell(["type": "answer", "id": id, "result": said])
+                if job == nil { job = waiting }
+                last["focus"] = last["focus"] ?? focus
+                last["say"] = last["say"] ?? say
             } else if job == nil {
                 job = Asked(id: id, kind: kind, url: input["url"] as? String, body: (input["body"] as? Int).map { reply.bytes[$0] })
             }
         }
     }
 
-    /// What's kept and pings are answered at once, as a phone does, unless `phoneAnswers` is off. The rest is for the test to answer.
+    /// What's kept, pings and counts are answered at once, as a phone does, unless `phoneAnswers` is off. The rest is for the test to answer.
     private mutating func keeps(_ kind: String, _ input: [String: Any], _ bytes: [Data]) throws -> (result: [String: Any], bytes: [Data])? {
         func done(_ value: Any = NSNull(), _ bytes: [Data] = []) -> ([String: Any], [Data]) { (["ok": true, "value": value], bytes) }
         func failed(_ why: String) -> ([String: Any], [Data]) { (["ok": false, "error": why], []) }
@@ -143,6 +146,7 @@ struct FakeHost {
             guard let says = phone["says"] else { return nil }
             phone["pings"] = says
             return ["ok": true, "value": ["pings": says.text ?? ""]]
+        case "request" where input["url"] as? String == "https://api.poopalz.com/v1/events": return ["ok": false, "error": "offline"]
         default: return nil
         }
     }
