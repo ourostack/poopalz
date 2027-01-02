@@ -35,13 +35,14 @@ struct FormMixesPart: View {
 
     private func bar(_ counts: [Double], _ fills: [Color]) -> some View {
         GeometryReader { place in
-            let shown = Array(zip(counts, fills)).filter { $0.0 > 0 }, all = shown.reduce(0) { $0 + $1.0 }
+            // A lone poo among many still shows.
+            let all = counts.reduce(0, +), shown = zip(counts, fills).filter { $0.0 > 0 }.map { (weight: max($0.0, all / 50), fill: $0.1) }
+            let room = place.size.width - 2 * Double(shown.count - 1), weights = shown.reduce(0) { $0 + $1.weight }
             HStack(spacing: 2) {
-                ForEach(Array(shown.enumerated()), id: \.offset) { _, piece in
-                    Rectangle().fill(piece.1).frame(width: max(6, place.size.width * piece.0 / all - 2))
+                ForEach(shown.indices, id: \.self) { index in
+                    Rectangle().fill(shown[index].fill).frame(width: max(0, room * shown[index].weight / weights))
                 }
             }
-            .frame(width: place.size.width, alignment: .leading)
             .clipShape(.capsule)
         }
         .frame(height: 12)
