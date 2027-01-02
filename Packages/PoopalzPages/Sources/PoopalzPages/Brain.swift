@@ -41,6 +41,7 @@ public struct Brain {
         var say: String?
         /// Whether the system's back is ours: there is a page to go back to.
         var canBack: Bool
+        var errandsDone: [String]?
     }
 
     private struct Opened {
@@ -121,14 +122,23 @@ public struct Brain {
             settle(open[at].page.hear(Event(id: top.name, name: "shown", value: said), now: now), at, &written, &bytes, now: now)
             said = .nothing
         }
+        switch (message.type, message.id) {
+        case ("wake", _): tell("due", &written, &bytes, now: now)
+        case ("life", _) where message.state == "foreground", ("device", _) where message.change == "network" && message.value == "online": tell("again", &written, &bytes, now: now)
+        case ("errand", let id?): tell("errand", id: id, saying: message.value ?? .nothing, &written, &bytes, now: now)
+        default: break
+        }
         // A tab that a page sent you to hears that it's showing, as a page does.
         while let at = open.lastIndex(where: { ($0.page as? Frame)?.isUntold == true }) {
             settle(open[at].page.hear(Event(id: open[at].name, name: "shown"), now: now), at, &written, &bytes, now: now)
         }
+        pass(&written, &bytes, now: now)
+        var errandsDone: [String] = []
+        for at in open.indices { errandsDone += open[at].page.takeErrandsDone() }
         let focus = open[open.count - 1].page.takeFocus(), say = open[open.count - 1].page.takeSay()
-        let wakeAt = open.compactMap { $0.page.nextChange(after: now) }.min().map(Self.milliseconds)
+        let wakeAt = open.flatMap { [$0.page.nextChange(after: now), $0.page.nextWork(after: now)] }.compactMap { $0 }.min().map(Self.milliseconds)
         // A host takes only its own version, and Apple's is at 3 before Android's and the web's. No page reads what 3 adds.
-        return try Packet(json: JSONEncoder().encode(Reply(v: message.v == 3 ? 3 : 2, tree: tree(now: now), jobs: written.isEmpty ? nil : written, wakeAt: wakeAt, focus: focus, say: say, canBack: open.count > 1)), bytes: bytes)
+        return try Packet(json: JSONEncoder().encode(Reply(v: message.v == 3 ? 3 : 2, tree: tree(now: now), jobs: written.isEmpty ? nil : written, wakeAt: wakeAt, focus: focus, say: say, canBack: open.count > 1, errandsDone: errandsDone.isEmpty ? nil : errandsDone)), bytes: bytes)
     }
 
     /// Hands the host what a page asks for, and goes where it sends the person.
@@ -140,6 +150,35 @@ public struct Brain {
             written.append(Job(id: id, work: job.work).written(bytes: &bytes))
         }
         if let go = open[place].page.takeGo() { self.go(go, from: place, &written, &bytes, now: now) }
+    }
+
+    /// Has every open page hear something that isn't about what's on the screen, but for the one it came from.
+    private mutating func tell(_ name: String, id: String? = nil, saying value: Value = .nothing, except teller: Int? = nil, _ written: inout [Job.Written], _ bytes: inout [Data], now: Date) {
+        for number in open.map(\.number) where number != teller {
+            func place() -> Int? { open.firstIndex { $0.number == number } }
+            guard let at = place() else { continue }
+            guard var frame = open[at].page as? Frame else {
+                settle(open[at].page.hear(Event(id: id ?? open[at].name, name: name, value: value), now: now), at, &written, &bytes, now: now)
+                continue
+            }
+            for tab in Frame.Tab.allCases {
+                let job = frame.tell(tab, Event(id: id ?? tab.page, name: name, value: value), now: now)
+                open[at].page = frame
+                settle(job, at, &written, &bytes, now: now)
+                guard place() == at, let same = open[at].page as? Frame else { break }
+                frame = same
+            }
+        }
+    }
+
+    /// Passes on what pages have to say to each other. One can answer another's, but never for ever.
+    private mutating func pass(_ written: inout [Job.Written], _ bytes: inout [Data], now: Date) {
+        for _ in 0..<8 {
+            var said: (by: Opened, news: Value)?
+            for at in open.indices where said == nil { said = open[at].page.takeNews().map { (open[at], $0) } }
+            guard let said else { return }
+            tell("news", id: said.by.name, saying: said.news, except: said.by.number, &written, &bytes, now: now)
+        }
     }
 
     /// What a link says after its `?`, each by its name.
