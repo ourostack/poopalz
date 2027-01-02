@@ -6,77 +6,181 @@ import Foundation
 import PoopalzRules
 
 /// How'd it go?: what one was like, for your log only. Every tap counts as you make it, and it stays up until you close it.
+///
+/// `entry` is the id of one in the log of whoever is signed in, or the whole of a made-up one. Without it, it's about one it makes up.
 struct HowItWent: Page {
-    /// The poo it's about, as your log has it.
-    struct Entry {
-        var type = PooType.goodOl
-        var at: Date
-        /// Whether it went to your pals, or only in your log.
-        var isSent = true
-        var bristol: BristolType?
-        var notices: Set<GutNotice> = []
-        var foods: Set<Food> = []
-        var earned: [Badge] = []
-        /// The pals who can see how it went.
-        var shown: Set<String> = []
-        /// The pals it never reached, so there's nothing in their feed to show it on.
-        var missed: Set<String> = []
-    }
-
+    private let id: UUID
     /// From the line under the wheel, or from your log.
     private let asking: Bool
-    private(set) var entry: Entry
+    /// The log the made-up one is in. Nil for a real one.
+    private var madeUp: GutLog?
+    private var yours = YourLog()
+    /// The pals who never got this poo, so there's nothing in their feed to show it on.
+    private var missed: Set<String> = []
     private let pals: [PalWhoSees]
-    /// Who you last showed one to, for the next one.
-    private var innerBowl: Set<String>
     /// What it had when the page opened that isn't asked any more, so it can still be taken off.
-    private let old: (notices: [GutNotice], foods: [Food])
+    private var old: (notices: [GutNotice], foods: [Food])?
     private var isDeleting = false
+    private var isUnsaved = false
+    /// Done was pressed while a change was on its way to the phone.
+    private var isClosing = false
+    /// What a pal can see of it has changed since it was last put in `toShow`, and whether that is going on.
+    private var isToShow = false, isQueueing = false
     private var focus: String?
     private var say: String?
     private var go: Go?
 
-    init(_ entry: Entry, asking: Bool, pals: [PalWhoSees], innerBowl: Set<String> = []) {
-        (self.entry, self.asking, self.pals, self.innerBowl) = (entry, asking, pals, innerBowl)
-        old = (GutNotice.allCases.filter { entry.notices.contains($0) && !GutNotice.asked.contains($0) }, Food.allCases.filter { entry.foods.contains($0) && !Food.asked.contains($0) })
+    /// The poo it's about. Nil while there's none to show, or when it's gone from the log.
+    var entry: GutLogEntry? { (madeUp ?? (yours.state == .open ? yours.log : nil))?.entries.first { $0.id == id } }
+
+    /// A made-up one. Its log also says who you last showed one to.
+    init(_ entry: GutLogEntry, in log: GutLog? = nil, asking: Bool, pals: [PalWhoSees], missed: Set<String> = []) {
+        (id, self.asking, self.pals, self.missed) = (entry.id, asking, pals, missed)
+        madeUp = log ?? GutLog(entries: [entry])
+        noteOld()
     }
 
-    /// A made-up one, until pages read the real log. `asking` is false from your log.
+    private init(real id: UUID, asking: Bool) { (self.id, self.asking, pals) = (id, asking, []) }
+
     init(given: Value, now: Date) {
-        self.init(Entry(at: now.addingTimeInterval(-360)), asking: given["asking"]?.flag ?? true, pals: PalWhoSees.madeUp)
+        let asking = given["asking"]?.flag ?? true
+        if let id = given["entry"]?.text.flatMap(UUID.init) {
+            self.init(real: id, asking: asking)
+        } else {
+            let entry = given["entry"].flatMap { try? JSONDecoder.poopalz.decode(GutLogEntry.self, from: JSONEncoder().encode($0)) }
+            self.init(entry ?? GutLogEntry(type: .goodOl, at: now.addingTimeInterval(-360), dropID: "made-up"), asking: asking, pals: PalWhoSees.madeUp)
+        }
+    }
+
+    private mutating func noteOld() {
+        guard old == nil, let entry else { return }
+        old = (GutNotice.allCases.filter { entry.notices.contains($0) && !GutNotice.asked.contains($0) }, entry.foods.filter { !Food.asked.contains($0) })
     }
 
     // MARK: What happens
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
+        case ("shown", _), ("press", "how-retry"): return madeUp == nil ? yours.shown() : nil
+        case ("press", "how-done"): return done()
         case ("pick", "how-shapes"):
-            guard let type = event.value["option"]?.text.flatMap({ Int($0) }).flatMap(BristolType.init) else { break }
-            entry.bristol = entry.bristol == type ? nil : type
-        case ("press", "how-bowl-show"): show(innerBowl)
+            guard let entry, let type = event.value["option"]?.text.flatMap({ Int($0) }).flatMap(BristolType.init) else { break }
+            let bristol = entry.bristol == type ? nil : type
+            return change(now: now) { $0.bristol = bristol }
+        case ("press", "how-bowl-show"): show(innerBowl, now: now)
         case ("press", "how-bowl-back"):
-            show([])
+            show([], now: now)
             focus = innerBowl.isEmpty ? "how-bowl-pick" : "how-bowl-show"
         case ("press", "how-bowl-pick"):
-            let picked = seers.isEmpty ? innerBowl : entry.shown
+            let picked = seers.isEmpty ? innerBowl : entry?.shown ?? []
             go = .open("bowl", given: .fields(["pals": .list(pals.map(\.value)), "picked": .list(picked.sorted().map { .text($0) })]))
         case ("returned", "bowl"):
             guard let picked = event.value["shown"]?.list?.compactMap(\.text), !picked.isEmpty else { break }
-            (innerBowl, focus) = (Set(picked), "how-bowl-pick")
-            show(innerBowl)
-        case ("press", "how-delete"): (isDeleting, focus, say) = (true, "how-delete-no", "Delete this poo? \(whatGoes)")
+            focus = "how-bowl-pick"
+            madeUp?.setBowl(Set(picked), now: now)
+            show(Set(picked), now: now)
+        case ("press", "how-delete"): if madeUp != nil { (isDeleting, focus, say) = (true, "how-delete-no", "Delete this poo? \(whatGoes)") }
         case ("press", "how-delete-no"): (isDeleting, focus) = (false, "how-delete")
         case ("press", "how-delete-yes"): if isDeleting { go = .back(said: .fields(["deleted": .flag(true)])) }
         case ("press", let id):
-            if let notice = (GutNotice.asked + old.notices).first(where: { Self.id($0) == id }) { entry.notices.formSymmetricDifference([notice]) }
-            if let food = (Food.asked + old.foods).first(where: { Self.id($0) == id }) { entry.foods.formSymmetricDifference([food]) }
+            guard let entry else { break }
+            if let notice = notices.first(where: { Self.id($0) == id }) {
+                let isOn = entry.notices.contains(notice)
+                return change(now: now) { $0.notices = isOn ? $0.notices.subtracting([notice]) : $0.notices.union([notice]) }
+            }
+            if let food = foods.first(where: { Self.id($0) == id }) {
+                let isOn = entry.foods.contains(food)
+                return change(now: now) { $0.ate = isOn ? ($0.ate ?? []).subtracting([food.rawValue]) : ($0.ate ?? []).union([food.rawValue]) }
+            }
         default: break
         }
         return nil
     }
 
+    private mutating func change(now: Date, _ how: @escaping (inout GutLogEntry) -> Void) -> Job? {
+        let id = id
+        guard madeUp == nil else {
+            madeUp?.edit(id, now: now, how)
+            return nil
+        }
+        isToShow = isToShow || entry?.shown?.isEmpty == false
+        return yours.change { $0.edit(id, now: now, how) }
+    }
+
     /// Whom an earlier try didn't reach says nothing about this one.
-    private mutating func show(_ ids: Set<String>) { (entry.shown, entry.missed) = (ids, []) }
+    private mutating func show(_ pals: Set<String>, now: Date) {
+        missed = []
+        let id = id
+        madeUp?.show(id, to: pals, now: now)
+    }
+
+    /// A page that closes loses what the phone doesn't have yet, so it waits for that. Once it has said "Not saved" and isn't trying again, it closes.
+    private mutating func done() -> Job? {
+        if madeUp != nil {
+            let saved = entry.flatMap { try? JSONDecoder().decode(Value.self, from: JSONEncoder.poopalz.encode($0)) }
+            go = .back(said: .fields(["entry": saved ?? .nothing]))
+        } else if isUnsaved && !yours.isBusy && !isQueueing || yours.state != .open {
+            go = .back()
+        } else {
+            isClosing = true
+            return next()
+        }
+        return nil
+    }
+
+    mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        switch id {
+        case "how-to-show":
+            var drops: [Value]? = if case .value(let value, _) = outcome { value.list ?? [] } else { outcome == .failed("missing") ? [] : nil }
+            if let drop = entry?.dropID, drops?.contains(.text(drop)) == false {
+                drops?.append(.text(drop))
+                return toShow("setting-write", as: "how-to-show-more", ["value": .list(drops ?? [])])
+            }
+            isToShow = isToShow || drops == nil
+            isQueueing = false
+            return next(isOwed: drops == nil)
+        case "how-to-show-more":
+            let isOwed = if case .value = outcome { false } else { true }
+            isToShow = isToShow || isOwed
+            isQueueing = false
+            return next(isOwed: isOwed)
+        default:
+            guard YourLog.isMine(id) else { return nil }
+            return yours.answer(id, outcome) ?? next()
+        }
+    }
+
+    /// What's left once the phone has answered: the pals who can see it see the change too, and then it can close.
+    /// `isOwed` when the phone just couldn't keep that they're owed it.
+    private mutating func next(isOwed: Bool = false) -> Job? {
+        guard !yours.isBusy, !isQueueing else { return nil }
+        noteOld()
+        let wasUnsaved = isUnsaved
+        isUnsaved = yours.isUnsaved || isOwed
+        // Deleted on another page, or somebody else's by now.
+        if yours.state == .nobody || yours.state == .open && entry == nil {
+            go = .back()
+            return nil
+        }
+        if isUnsaved {
+            if !wasUnsaved || isClosing { say = "Not saved. \(Self.unsaved)" }
+            isClosing = false
+            return nil
+        }
+        if isToShow, entry?.dropID != nil {
+            (isToShow, isQueueing) = (false, true)
+            return toShow("setting-read", as: "how-to-show")
+        }
+        if isClosing { go = .back() }
+        return nil
+    }
+
+    /// The drops whose pals don't have the newest details yet, which today's app keeps until they do.
+    private func toShow(_ kind: String, as id: String, _ more: [String: Value] = [:]) -> Job {
+        Job(id: id, work: .ask(kind: kind, input: .fields(more.merging(["key": .text("poopalz.toShow.\(yours.id ?? "")")]) { $1 })))
+    }
+
+    private static let unsaved = "Your phone couldn’t save your log. Free up some space, then tap “Try again” before you leave this page."
 
     mutating func takeFocus() -> String? {
         defer { focus = nil }
@@ -95,27 +199,35 @@ struct HowItWent: Page {
 
     // MARK: The page
 
-    /// Filled in this much later, you may have eaten since.
-    private func isOld(now: Date) -> Bool { now.timeIntervalSince(entry.at) > Self.soon }
     private static let soon: TimeInterval = 7200
 
     /// The title from your log counts the minutes.
     func nextChange(after now: Date) -> Date? {
+        guard let entry else { return nil }
         if !asking { return now.addingTimeInterval(60) }
         let old = entry.at.addingTimeInterval(Self.soon + 1)
         return old > now ? old : nil
     }
 
     func page(now: Date) -> Node {
-        Node("Stack", "how", ["gap": "large"], [
+        let title = asking ? "How'd it go?" : entry.map { "\($0.type.emoji) \(timeAgo($0.at, now: now, calendar: Self.calendar))" } ?? "How it went"
+        return Node("Stack", "how", ["gap": "large"], [
             Node("Stack", "how-top", ["direction": "horizontal", "gap": "medium"], [
-                Node("Heading", "how-title", ["text": .text(asking ? "How'd it go?" : "\(entry.type.emoji) \(timeAgo(entry.at, now: now, calendar: Self.calendar))"), "level": 1]),
-                button("back", "Done", ["size": "sm"]),
+                Node("Heading", "how-title", ["text": .text(title), "level": 1]),
+                button("how-done", "Done", ["size": "sm"]),
             ]),
-        ] + badges + [shapes, noticed, ate(now: now)] + bowl + [
+        ] + (entry.map { about($0, now: now) } ?? (yours.state == .unread ? [
+            Node("Alert", "how-unread", ["title": "Your log can’t be read right now.", "text": "Nothing in it has been changed. Go back and try again.", "tone": "warning"]),
+        ] : [])))
+    }
+
+    private func about(_ entry: GutLogEntry, now: Date) -> [Node] {
+        (isUnsaved ? [
+            Node("Alert", "how-unsaved", ["title": "Not saved", "text": .text(Self.unsaved), "tone": "warning"]),
+            button("how-retry", "Try again", ["variant": "outline", "size": "sm"]),
+        ] : []) + badges(entry) + [shapes(entry), noticed(entry), ate(entry, now: now)] + bowl(entry) + [
             Node("Text", "how-private", ["text": "Your log is private. Poopalz can't read it.", "tone": "muted"]),
-            delete,
-        ])
+        ] + (madeUp == nil ? [] : [delete])
     }
 
     private static let calendar: Calendar = {
@@ -124,7 +236,7 @@ struct HowItWent: Page {
         return calendar
     }()
 
-    private var badges: [Node] {
+    private func badges(_ entry: GutLogEntry) -> [Node] {
         guard asking, !entry.earned.isEmpty else { return [] }
         return [Node("Card", "how-badges", [:], [
             Node("Heading", "how-badges-title", ["text": .text(entry.earned.count == 1 ? "New badge!" : "\(entry.earned.count) new badges!"), "level": 3]),
@@ -132,7 +244,7 @@ struct HowItWent: Page {
         ])]
     }
 
-    private var shapes: Node {
+    private func shapes(_ entry: GutLogEntry) -> Node {
         let all = BristolType.allCases
         var props: [String: Prop] = [
             "label": "Which shape?", "options": .list(all.map { "\($0.rawValue)" }), "names": .list(all.map { "Type \($0.rawValue): \($0.summary)" }),
@@ -143,15 +255,19 @@ struct HowItWent: Page {
         return Node("Stack", "how-shape", ["gap": "small"], [Node("App.Shapes", "how-shapes", props), Node("Text", "how-shape-words", ["text": .text(words)])])
     }
 
-    private var noticed: Node {
-        let chips = (GutNotice.asked + old.notices).map { toggle(Self.id($0), $0.label, entry.notices.contains($0)) }
+    private var notices: [GutNotice] { GutNotice.asked + (old?.notices ?? []) }
+    private var foods: [Food] { Food.asked + (old?.foods ?? []) }
+
+    private func noticed(_ entry: GutLogEntry) -> Node {
+        let chips = notices.map { toggle(Self.id($0), $0.label, entry.notices.contains($0)) }
         let flag = Node("Text", "how-checked", ["text": "Thanks for noting it. Usually it's nothing serious, but it's worth getting checked. Your Me tab has more.", "tone": "muted"])
         return section("how-noticed", "Notice anything?", chips, entry.notices.contains(where: \.isRedFlag) ? [flag] : [])
     }
 
-    private func ate(now: Date) -> Node {
-        section("how-ate", isOld(now: now) ? "What'd you have the day before?" : "What've you had since yesterday?",
-                (Food.asked + old.foods).map { toggle(Self.id($0), "\($0.emoji) \($0.label)", entry.foods.contains($0)) })
+    private func ate(_ entry: GutLogEntry, now: Date) -> Node {
+        // Filled in this much later, you may have eaten since.
+        section("how-ate", now.timeIntervalSince(entry.at) > Self.soon ? "What'd you have the day before?" : "What've you had since yesterday?",
+                foods.map { toggle(Self.id($0), "\($0.emoji) \($0.label)", entry.foods.contains($0)) })
     }
 
     private func section(_ id: String, _ title: Prop, _ chips: [Node], _ more: [Node] = []) -> Node {
@@ -167,10 +283,13 @@ struct HowItWent: Page {
     // MARK: Who sees it
 
     private func people(_ ids: Set<String>) -> [PersonRef] { pals.map(\.person).filter { ids.contains($0.id) } }
-    private var seers: [PersonRef] { people(entry.shown) }
+    private var seers: [PersonRef] { people(entry?.shown ?? []) }
+    /// Who you last showed one to, for the next one.
+    private var innerBowl: Set<String> { madeUp?.bowl?.pals ?? [] }
 
-    private var bowl: [Node] {
-        guard entry.isSent, !pals.isEmpty else { return [] }
+    /// Not for a real one yet, because nothing here can lock what a pal gets and send it.
+    private func bowl(_ entry: GutLogEntry) -> [Node] {
+        guard madeUp != nil, entry.dropID != nil, !pals.isEmpty else { return [] }
         let usual = people(innerBowl)
         let buttons: [Node] = if !seers.isEmpty {
             [button("how-bowl-pick", "🥣 Shown to \(names(seers))", [:]), button("how-bowl-back", "Take it back", ["variant": "plain", "size": "sm"])]
@@ -182,12 +301,12 @@ struct HowItWent: Page {
         return [Node("Stack", "how-bowl", ["gap": "small"], [
             Node("Heading", "how-bowl-title", ["text": "Show a pal how it went", "level": 3]),
             Node("Stack", "how-bowl-buttons", ["direction": "horizontal", "gap": "small"], buttons),
-            Node("Text", "how-bowl-words", ["text": .text(whatTheySee), "tone": "muted"]),
+            Node("Text", "how-bowl-words", ["text": .text(whatTheySee(entry)), "tone": "muted"]),
         ])]
     }
 
-    private var whatTheySee: String {
-        let missed = people(entry.missed)
+    private func whatTheySee(_ entry: GutLogEntry) -> String {
+        let missed = people(missed)
         if !missed.isEmpty { return "This poo never went to \(names(missed)), so there's nothing in their feed to show it on." }
         if seers.isEmpty { return "Just this poo. They get one ping and see what you tapped here, never your picture or what you typed. Come back here to take it back." }
         if entry.bristol == nil, entry.notices.isEmpty, entry.foods.isEmpty { return "There's nothing to see until you fill something in." }
@@ -197,14 +316,16 @@ struct HowItWent: Page {
     // MARK: Deleting it
 
     private var whatGoes: String {
-        [
-            entry.isSent ? "It goes from your log and your pals' feeds, reactions and all." : "It goes from your log, on all your phones.",
-            entry.earned.isEmpty ? nil : "The badge it earned goes too.",
-            entry.isSent ? "A notification they already got stays on their phone." : nil,
+        let isSent = entry?.dropID != nil
+        return [
+            isSent ? "It goes from your log and your pals' feeds, reactions and all." : "It goes from your log, on all your phones.",
+            entry?.earned.isEmpty != false ? nil : "The badge it earned goes too.",
+            isSent ? "A notification they already got stays on their phone." : nil,
         ].compactMap(\.self).joined(separator: " ")
     }
 
-    /// The question is on the page until every kit draws `Screen.ConfirmDialog`.
+    /// Not for a real one yet: a delete has to reach its pals' feeds too. The question is on the page until every kit draws
+    /// `Screen.ConfirmDialog`.
     private var delete: Node {
         guard isDeleting else { return button("how-delete", "Delete this poo", ["tone": "destructive", "variant": "plain", "size": "sm"]) }
         return Node("Card", "how-deleting", [:], [

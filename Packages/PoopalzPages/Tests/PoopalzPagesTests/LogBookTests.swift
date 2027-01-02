@@ -219,18 +219,43 @@ import Testing
     }
 
     /// The page it opens shows a made-up poo, so deleting that one would take the real one.
-    @Test func aRealOneDoesntOpenAMadeUpOne() throws {
+    @Test func aRealOneOpensByItsIdAndIsReadAgainAfterwards() throws {
         let mine = entry(-60), id = "log-\(mine.id.uuidString)"
         var phone = FakePhone("sam", GutLog(entries: [mine])), page = try book([mine])
-        _ = press(&page, id)
-        #expect(page.takeGo() != nil, "a made-up one opens")
         serve(page.hear(Event(id: "log", name: "shown"), now: now), &page, &phone)
+        _ = press(&page, id)
+        #expect(page.takeGo() == .open("how", given: .fields(["asking": .flag(false), "entry": .text(mine.id.uuidString)])))
+        // What How'd it go? saved meanwhile.
+        var changed = GutLog(entries: [mine])
+        changed.edit(mine.id, now: now) { $0.bristol = .six }
+        phone.files["gut-log.json"] = FakePhone.saved(changed)
+        serve(page.hear(Event(id: "how", name: "returned", value: .fields(["deleted": .flag(true)])), now: now), &page, &phone)
+        #expect(page.log?.entries.map(\.bristol) == [.six] && phone.log() == changed && page.takeSay() == nil)
+    }
+
+    @Test func onlyAPooThePhoneHasCanBeOpened() throws {
+        let mine = entry(-60), id = "log-\(mine.id.uuidString)"
+        var phone = FakePhone("sam", GutLog(entries: [mine])), page = try book([])
+        serve(page.hear(Event(id: "log", name: "shown"), now: now), &page, &phone)
+        #expect(ids(page.page(now: now)).contains(id))
+        phone.refuses = ["write gut-log.json": "full"]
+        serve(page.hear(Event(id: "earlier", name: "returned", value: said), now: now), &page, &phone)
         #expect(!ids(page.page(now: now)).contains(id))
         _ = press(&page, id)
         #expect(page.takeGo() == nil)
-        // Somebody signed in while the made-up one was open.
-        #expect(page.hear(Event(id: "how", name: "returned", value: .fields(["deleted": .flag(true)])), now: now) == nil)
-        #expect(page.log?.entries == [mine] && phone.log()?.entries == [mine] && page.takeSay() == nil)
+    }
+
+    @Test func whatYouTapOnAMadeUpOneIsInTheLogAfterwards() throws {
+        let mine = entry(-60)
+        var page = try book([mine, entry(-120)])
+        _ = press(&page, "log-\(mine.id.uuidString)")
+        guard case .open("how", let given)? = page.takeGo() else { Issue.record("it opened nothing"); return }
+        var how = HowItWent(given: given, now: now)
+        _ = how.hear(Event(id: "how-shapes", name: "pick", value: .fields(["option": "6"])), now: now)
+        _ = press(&how, "how-done")
+        guard case .back(let said)? = how.takeGo() else { Issue.record("it stayed"); return }
+        _ = page.hear(Event(id: "how", name: "returned", value: said), now: now)
+        #expect(page.log?.entries.first { $0.id == mine.id }?.bristol == .six && page.log?.entries.count == 2)
     }
 
     /// What EarlierPoo says.

@@ -19,16 +19,16 @@ import Testing
     @Test func whatIsNotAskedAnyMoreCanStillComeOff() {
         let food = Food.meat
         #expect(part("how-food-\(food.rawValue)", made()) == nil)
-        var page = made { $0.foods = [food] }
+        var page = made { $0.ate = [food.rawValue] }
         press("how-food-\(food.rawValue)", &page)
-        #expect(page.entry.foods.isEmpty && words("how-food-\(food.rawValue)", page) == "\(food.emoji) \(food.label)")
+        #expect(page.entry?.foods.isEmpty == true && words("how-food-\(food.rawValue)", page) == "\(food.emoji) \(food.label)")
     }
 
     @Test func onlyAWarningSignSaysToGetItChecked() {
         let red = GutNotice.blood, plain = GutNotice.bloating
         var page = made()
         press("how-notice-\(plain.rawValue)", &page)
-        #expect(page.entry.notices == [plain] && part("how-checked", page) == nil)
+        #expect(page.entry?.notices == [plain] && part("how-checked", page) == nil)
         press("how-notice-\(red.rawValue)", &page)
         #expect(part("how-checked", page) != nil)
     }
@@ -41,22 +41,22 @@ import Testing
     }
 
     @Test func badgesShowOnlyRightAfterwards() {
-        #expect(words("how-badges-title", made { $0.earned = [Badge.allCases[0]] }) == "New badge!")
-        #expect(words("how-badges-title", made { $0.earned = Array(Badge.allCases.prefix(2)) }) == "2 new badges!")
-        #expect(part("how-badges", made(asking: false) { $0.earned = [Badge.allCases[0]] }) == nil)
+        #expect(words("how-badges-title", made(earned: [Badge.allCases[0]])) == "New badge!")
+        #expect(words("how-badges-title", made(earned: Array(Badge.allCases.prefix(2)))) == "2 new badges!")
+        #expect(part("how-badges", made(asking: false, earned: [Badge.allCases[0]])) == nil)
     }
 
     @Test func itSaysWhatYourPalsSeeAndWhatTheyDont() {
         #expect(words("how-bowl-words", made())?.hasPrefix("Just this poo.") == true)
-        #expect(words("how-bowl-words", made { $0.shown = ["felix"] }) == "There's nothing to see until you fill something in.")
-        #expect(words("how-bowl-words", made { ($0.shown, $0.bristol) = (["felix", "maya"], .four) })?.hasPrefix("Felix and Maya can see what you tapped") == true)
-        #expect(words("how-bowl-words", made { ($0.shown, $0.bristol, $0.missed) = (["felix"], .four, ["felix"]) }) == "This poo never went to Felix, so there's nothing in their feed to show it on.")
-        #expect(part("how-bowl", made { $0.isSent = false }) == nil)
-        #expect(part("how-bowl", HowItWent(.init(at: now), asking: true, pals: [])) == nil)
+        #expect(words("how-bowl-words", made(shown: ["felix"])) == "There's nothing to see until you fill something in.")
+        #expect(words("how-bowl-words", made(shown: ["felix", "maya"]) { $0.bristol = .four })?.hasPrefix("Felix and Maya can see what you tapped") == true)
+        #expect(words("how-bowl-words", made(shown: ["felix"], missed: ["felix"]) { $0.bristol = .four }) == "This poo never went to Felix, so there's nothing in their feed to show it on.")
+        #expect(part("how-bowl", made(dropID: nil)) == nil)
+        #expect(part("how-bowl", HowItWent(GutLogEntry(type: .goodOl, at: now, dropID: "d"), asking: true, pals: [])) == nil)
     }
 
     @Test func takingItBackForgetsWhomItNeverReached() {
-        var page = made { ($0.shown, $0.missed) = (["felix"], ["felix"]) }
+        var page = made(shown: ["felix"], missed: ["felix"])
         press("how-bowl-back", &page)
         #expect(words("how-bowl-words", page)?.hasPrefix("Just this poo.") == true)
     }
@@ -72,15 +72,15 @@ import Testing
         for id in ["bowl-pal-felix", "bowl-pal-maya", "bowl-pal-maya", "bowl-show"] { _ = picker.hear(Event(id: id, name: "press"), now: now) }
         guard case .back(let said) = picker.takeGo() else { return #expect(Bool(false), "the picker stayed") }
         _ = page.hear(Event(id: "bowl", name: "returned", value: said), now: now)
-        #expect(page.entry.shown == ["felix"] && words("how-bowl-pick", page) == "🥣 Shown to Felix")
+        #expect(page.entry?.shown == ["felix"] && words("how-bowl-pick", page) == "🥣 Shown to Felix")
         press("how-bowl-back", &page)
-        #expect(page.entry.shown.isEmpty && words("how-bowl-show", page) == "🥣 Show Felix")
+        #expect(page.entry?.shown?.isEmpty != false && words("how-bowl-show", page) == "🥣 Show Felix")
         press("how-bowl-show", &page)
-        #expect(page.entry.shown == ["felix"])
+        #expect(page.entry?.shown == ["felix"])
     }
 
     @Test func nothingIsDeletedBeforeYouSaySo() {
-        var page = made { $0.earned = [Badge.allCases[0]] }
+        var page = made(earned: [Badge.allCases[0]])
         press("how-delete-yes", &page)
         #expect(page.takeGo() == nil)
         press("how-delete", &page)
@@ -93,10 +93,114 @@ import Testing
         #expect(page.takeGo() == .back(said: .fields(["deleted": .flag(true)])))
     }
 
-    private func made(asking: Bool = true, _ change: (inout HowItWent.Entry) -> Void = { _ in }) -> HowItWent {
-        var entry = HowItWent.Entry(at: now.addingTimeInterval(-360))
+    // MARK: A real one
+
+    @Test func eachTapOnARealOneReachesItsLog() {
+        let mine = real(), other = real()
+        var phone = FakePhone("sam", GutLog(entries: [mine, other])), page = open(mine)
+        #expect(part("how-shapes", page) == nil && part("how-done", page) != nil, "it shows none before the phone has said")
+        serve(page.hear(Event(id: "", name: "shown"), now: now), &page, &phone)
+        #expect(part("how-delete", page) == nil && part("how-bowl", page) == nil, "neither can reach a pal yet")
+        for (id, name, value) in [("how-shapes", "pick", Value.fields(["option": "4"])), ("how-notice-bloating", "press", .nothing), ("how-food-\(Food.asked[0].rawValue)", "press", .nothing)] {
+            serve(page.hear(Event(id: id, name: name, value: value), now: now), &page, &phone)
+        }
+        let saved = phone.log()?.entries.first { $0.id == mine.id }
+        #expect(saved?.bristol == .four && saved?.notices == [.bloating] && saved?.foods == [Food.asked[0]] && saved == page.entry)
+        #expect(phone.log()?.entries.contains(other) == true && phone.settings["poopalz.toShow.sam"] == nil)
+        #expect(page.hear(Event(id: "how-done", name: "press"), now: now) == nil && page.takeGo() == .back())
+    }
+
+    @Test func doneWaitsForTheSave() {
+        let mine = real()
+        var phone = FakePhone("sam", GutLog(entries: [mine])), page = open(mine)
+        serve(page.hear(Event(id: "", name: "shown"), now: now), &page, &phone)
+        let saving = page.hear(Event(id: "how-notice-bloating", name: "press"), now: now)
+        #expect(page.hear(Event(id: "how-done", name: "press"), now: now) == nil && page.takeGo() == nil)
+        serve(saving, &page, &phone)
+        #expect(page.takeGo() == .back() && phone.log()?.entries[0].notices == [.bloating])
+    }
+
+    @Test func aFullPhoneSaysSoAndTriesAgain() {
+        let mine = real()
+        var phone = FakePhone("sam", GutLog(entries: [mine])), page = open(mine)
+        serve(page.hear(Event(id: "", name: "shown"), now: now), &page, &phone)
+        phone.refuses = ["write gut-log.json": "full"]
+        let saving = page.hear(Event(id: "how-notice-bloating", name: "press"), now: now)
+        _ = page.hear(Event(id: "how-done", name: "press"), now: now)
+        serve(saving, &page, &phone)
+        #expect(page.takeGo() == nil && part("how-unsaved", page) != nil && page.takeSay()?.hasPrefix("Not saved.") == true)
+        var leaving = page
+        _ = leaving.hear(Event(id: "how-done", name: "press"), now: now)
+        #expect(leaving.takeGo() == .back(), "nobody is kept on the page")
+        phone.refuses = [:]
+        let trying = page.hear(Event(id: "how-retry", name: "press"), now: now)
+        _ = page.hear(Event(id: "how-done", name: "press"), now: now)
+        #expect(page.takeGo() == nil, "it closed on the save")
+        serve(trying, &page, &phone)
+        #expect(page.takeGo() == .back() && part("how-unsaved", page) == nil && phone.log()?.entries[0].notices == [.bloating])
+    }
+
+    @Test func aRealOneThatIsGoneClosesThePage() {
+        for who in ["sam", nil] {
+            var phone = FakePhone(who, GutLog(entries: [real()])), page = open(real())
+            serve(page.hear(Event(id: "", name: "shown"), now: now), &page, &phone)
+            #expect(page.takeGo() == .back())
+        }
+    }
+
+    @Test func aLogItCantReadSaysSo() {
+        let mine = real()
+        var phone = FakePhone("sam", GutLog(entries: [mine])), page = open(mine)
+        phone.refuses = ["gut-log.json": "locked"]
+        serve(page.hear(Event(id: "", name: "shown"), now: now), &page, &phone)
+        #expect(part("how-unread", page) != nil && part("how-shapes", page) == nil)
+        _ = page.hear(Event(id: "how-done", name: "press"), now: now)
+        #expect(page.takeGo() == .back())
+    }
+
+    @Test(arguments: [nil, ["old"], ["old", "mine"]] as [[String]?]) func palsWhoSeeItAreOwedTheChange(before: [String]?) {
+        let mine = real()
+        var log = GutLog(entries: [mine])
+        log.show(mine.id, to: ["felix"], now: now)
+        var phone = FakePhone("sam", log), page = open(mine)
+        phone.settings["poopalz.toShow.sam"] = before.map { .list($0.map(Value.text)) }
+        serve(page.hear(Event(id: "", name: "shown"), now: now), &page, &phone)
+        #expect(phone.settings["poopalz.toShow.sam"]?.list?.count == before?.count, "looking owes nobody anything")
+        let saving = page.hear(Event(id: "how-notice-bloating", name: "press"), now: now)
+        _ = page.hear(Event(id: "how-done", name: "press"), now: now)
+        serve(saving, &page, &phone)
+        #expect(phone.settings["poopalz.toShow.sam"]?.list?.compactMap(\.text) == (before?.contains("old") == true ? ["old", "mine"] : ["mine"]))
+        #expect(page.takeGo() == .back())
+    }
+
+    @Test func aChangePalsAreOwedIsntForgottenWhenThePhoneCantKeepIt() {
+        let mine = real()
+        var log = GutLog(entries: [mine])
+        log.show(mine.id, to: ["felix"], now: now)
+        var phone = FakePhone("sam", log), page = open(mine)
+        serve(page.hear(Event(id: "", name: "shown"), now: now), &page, &phone)
+        phone.refuses = ["poopalz.toShow.sam": "locked"]
+        serve(page.hear(Event(id: "how-notice-bloating", name: "press"), now: now), &page, &phone)
+        #expect(part("how-unsaved", page) != nil)
+        phone.refuses = [:]
+        serve(page.hear(Event(id: "how-retry", name: "press"), now: now), &page, &phone)
+        #expect(part("how-unsaved", page) == nil && phone.settings["poopalz.toShow.sam"] == .list(["mine"]))
+    }
+
+    private func real() -> GutLogEntry { GutLogEntry(type: .goodOl, at: now.addingTimeInterval(-360), dropID: "mine") }
+    private func open(_ entry: GutLogEntry) -> HowItWent { HowItWent(given: .fields(["entry": .text(entry.id.uuidString), "asking": .flag(false)]), now: now) }
+    private func serve(_ job: Job?, _ page: inout HowItWent, _ phone: inout FakePhone) {
+        var next = job
+        while let job = next { next = page.answer(job.id, phone.answer(job)!, now: now) }
+    }
+
+    private func made(asking: Bool = true, earned: [Badge] = [], shown: Set<String> = [], missed: Set<String> = [], dropID: String? = "d", _ change: (inout GutLogEntry) -> Void = { _ in }) -> HowItWent {
+        var entry = GutLogEntry(type: .goodOl, at: now.addingTimeInterval(-360), dropID: dropID)
         change(&entry)
-        return HowItWent(entry, asking: asking, pals: PalWhoSees.madeUp)
+        var log = GutLog(entries: [entry])
+        log.show(entry.id, to: shown, now: now)
+        for badge in earned { _ = log.earn(badge, on: entry.id) }
+        return HowItWent(log.entries[0], in: log, asking: asking, pals: PalWhoSees.madeUp, missed: missed)
     }
 
     private func find(_ id: String, _ node: Node) -> Node? { node.id == id ? node : node.children.lazy.compactMap { find(id, $0) }.first }
