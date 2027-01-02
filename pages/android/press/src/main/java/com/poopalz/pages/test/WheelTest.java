@@ -99,6 +99,7 @@ public class WheelTest {
             Still.wait(phone, By.desc("Send, with #stanky"));
             phone.findObject(By.desc("Send, with #stanky")).click();
             press("Flush 🚽");
+            see("Quick question, just down there. No ads. Ever.");
             see("Want to know when your pals poo?");
             see("Not now");
             picture(look + "-pings");

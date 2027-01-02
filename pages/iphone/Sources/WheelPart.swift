@@ -52,6 +52,8 @@ struct WheelPart: View {
     private var prompt: String? { part.node.props["prompt"]?.string }
     /// Whose poo is in the middle, if anybody's.
     private var owner: String? { part.node.props["poo"]?.string }
+    /// What they're doing on the page, which he sees.
+    private var around: String? { part.node.props["around"]?.string }
     private var segment: Double { 360 / Double(max(1, options.count)) }
     private var top: Int { top(at: rotation) }
 
@@ -66,7 +68,7 @@ struct WheelPart: View {
     private func watch() {
         guard let owner else { return }
         if isWatched {
-            poo.show(owner, kind: picked, isAlone: part.node.props["alone"] == .bool(true), isStill: reduceMotion)
+            poo.show(owner, kind: picked, isAlone: part.node.props["alone"] == .bool(true), isStill: reduceMotion, around: around)
         } else {
             poo.leave()
         }
@@ -79,6 +81,7 @@ struct WheelPart: View {
         }
         .onChange(of: isWatched) { watch() }
         .onChange(of: reduceMotion) { watch() }
+        .onChange(of: around) { watch() }
         .onDisappear {
             isShown = false
             if owner != nil { poo.leave() }
