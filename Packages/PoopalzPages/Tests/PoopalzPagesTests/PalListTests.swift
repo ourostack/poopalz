@@ -167,7 +167,11 @@ import Testing
     private let findable = ["Let pals find me", "People who have your number or email, and your pals' pals, can find you here and see your name and handle. Never your gut log.", "On", "Turn off"]
 
     private func returned(_ from: String, _ said: Value, _ page: inout PalList) { _ = page.hear(Event(id: from, name: "returned", value: said), now: now) }
-    private func open(_ invite: String, _ page: inout PalList) { _ = page.hear(Event(id: "pals", name: "shown", value: .fields(["invite": .text(invite)])), now: now) }
+    /// The page waits for the phone to say that nobody is signed in.
+    private func open(_ invite: String, _ page: inout PalList) {
+        var job = page.hear(Event(id: "pals", name: "shown", value: .fields(["invite": .text(invite)])), now: now)
+        while let asked = job { job = page.answer(asked.id, .failed("missing"), now: now) }
+    }
     private func type(_ text: String, _ edit: Double, _ page: inout AddPal) {
         _ = page.hear(Event(id: "addpal-who", name: "change", value: .fields(["text": .text(text), "edit": .number(edit)])), now: now)
     }

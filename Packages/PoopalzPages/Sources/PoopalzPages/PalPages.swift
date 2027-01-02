@@ -64,47 +64,99 @@ struct PalMore: Page {
 }
 
 /// Typing in a pal's handle, code or link. It goes back saying who it found, and in `isCode` whether that makes you pals at once.
+/// For somebody who is signed in our server adds or asks them first, so what's wrong shows in the field.
 struct AddPal: Page {
     private var typed = Typed()
     private var error: String?
     private var focus: String?, say: String?
     private var go: Go?
     private let ownCode: String
+    private var mine = YouAndPals()
+    /// What our server is asked now, and the handle to try when it isn't a code.
+    private var asking: (id: String, otherwise: String?)?
+    private var isWaiting = false
+    private var asks = 0
 
     init(given: Value, now: Date) { ownCode = given["code"]?.text ?? MadeUpPals.code }
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.id, event.name) {
-        case ("addpal", "shown"): focus = "addpal-who"
+        case ("addpal", "shown"):
+            focus = "addpal-who"
+            return mine.shown()
         case ("addpal-who", "change"):
             if let text = event.text, let edit = event.edit, typed.take(text, edit) { error = nil }
-        case ("addpal-who", "submit"), ("addpal-add", "press"): add()
+        case ("addpal-who", "submit"), ("addpal-add", "press"): return add()
         default: break
         }
         return nil
     }
 
-    private mutating func add() {
+    private mutating func add() -> Job? {
         let words = typed.trimmed
-        guard !words.isEmpty else { return }
+        guard !words.isEmpty, asking == nil else { return nil }
+        isWaiting = mine.isReading
+        guard !isWaiting else { return nil }
+        let handle = Handle.clean(words)
         if !words.hasPrefix("@") {
             guard let code = InviteLink.code(fromInput: words) else { return refuse("That doesn't look like a pal code.") }
             if code == ownCode { return refuse(Self.yourself) }
-            if let pal = MadeUpPals.byCode[code] { return found(pal, isCode: true) }
             // A bare word can be a code or a handle.
-            if words.contains("/") { return refuse("No pal has that invite code.") }
+            let otherwise = words.contains("/") ? nil : handle
+            if mine.who != .nobody { return ask("/v1/pals", ["inviteCode": code], otherwise: otherwise) }
+            if let pal = MadeUpPals.byCode[code] { return found(pal, isCode: true) }
+            if otherwise == nil { return refuse("No pal has that invite code.") }
         }
-        let handle = Handle.clean(words)
+        if mine.who != .nobody { return ask(handle: handle) }
         if handle == MadeUpPals.handle { return refuse(Self.yourself) }
         guard let pal = MadeUpPals.everyone.first(where: { $0.handle == handle }) else { return refuse("Nobody has that handle.") }
-        found(pal, isCode: false)
+        return found(pal, isCode: false)
+    }
+
+    private mutating func ask(handle: String) -> Job? { ask("/v1/requests", ["handle": handle], otherwise: nil) }
+
+    private mutating func ask(_ path: String, _ body: [String: String], otherwise: String?) -> Job? {
+        guard let token = mine.token else { return refuse(Outcome.failed("locked").trouble) }
+        asks += 1
+        let id = "addpal-\(asks)"
+        (asking, error) = ((id, otherwise), nil)
+        return Job(id: id, work: .request("POST", path, token: token, body: try? JSONEncoder().encode(body)))
+    }
+
+    mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        if YouAndPals.isMine(id) {
+            let next = mine.answer(id, outcome)
+            if mine.isSignedOut { go = Leaving.go(.ended) }
+            return next ?? (isWaiting && !mine.isReading ? add() : nil)
+        }
+        guard let asked = asking, asked.id == id else { return nil }
+        asking = nil
+        if outcome.isSignedOut {
+            go = Leaving.go(.ended)
+            return nil
+        }
+        struct Answer: Decodable {
+            struct Asked: Decodable { var name, handle: String }
+            var pal: Pal?, asked: Asked?
+        }
+        let answer = outcome.read(Answer.self, by: .poopalz)
+        if let pal = answer?.pal { return found(pal, isCode: true) }
+        if let person = answer?.asked { return found(Pal(id: "@\(person.handle)", name: person.name, handle: person.handle), isCode: false) }
+        if let handle = asked.otherwise, outcome.refusal?.code == "invite_not_found" { return ask(handle: handle) }
+        return refuse(outcome.trouble)
     }
 
     private static let yourself = "You can't be your own pal (we checked)."
 
-    private mutating func refuse(_ words: String) { (error, say, focus) = (words, words, "addpal-who") }
+    private mutating func refuse(_ words: String) -> Job? {
+        (error, say, focus) = (words, words, "addpal-who")
+        return nil
+    }
 
-    private mutating func found(_ pal: Pal, isCode: Bool) { go = .back(said: pal.value(["isCode": .flag(isCode)])) }
+    private mutating func found(_ pal: Pal, isCode: Bool) -> Job? {
+        go = .back(said: pal.value(["isCode": .flag(isCode)]))
+        return nil
+    }
 
     mutating func takeGo() -> Go? {
         defer { go = nil }
@@ -127,7 +179,7 @@ struct AddPal: Page {
             Node("Text", "addpal-words", ["text": "Type their handle, or the code or link they sent you."]),
             Node("Screen.TextField", "addpal-who", typed.props.merging(["label": "Handle, code or link", "placeholder": "@theirhandle"]) { $1 }
                 .merging(error.map { ["error": .text($0)] } ?? [:]) { $1 }),
-            Node("Screen.Button", "addpal-add", ["label": "Add pal", "size": "lg", "disabled": .flag(typed.trimmed.isEmpty)]),
+            Node("Screen.Button", "addpal-add", ["label": "Add pal", "size": "lg", "disabled": .flag(typed.trimmed.isEmpty), "busy": .flag(asking != nil || isWaiting)]),
             Node("Screen.Button", "back", ["label": "Never mind", "variant": "plain", "size": "lg"]),
         ])
     }
@@ -177,7 +229,7 @@ extension Pal {
     }
 }
 
-/// Everybody on these pages, until they read the real ones.
+/// Everybody on these pages while nobody is signed in.
 enum MadeUpPals {
     static let code = "pal42", handle = "poopcorn"
     static let noa = Pal(id: "noa", name: "Noa", handle: "noaconstrictor"), kim = Pal(id: "kim", name: "Kim", handle: "kimpossible")
