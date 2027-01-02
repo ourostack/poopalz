@@ -26,7 +26,6 @@ struct LogBook: Page {
     /// Nil while there's none to show. Somebody else's log, or a made-up one, would be worse than none.
     var log: GutLog? { isMadeUp ? madeUp : yours.log }
 
-    /// How'd it go? still shows a made-up poo, and a delete there reaches no pals, so a real one can't be opened in it yet.
     private var isMadeUp: Bool { yours.state == .nobody }
 
     /// `log` is a made-up log as it would be saved, for when nobody is signed in. Without one it has its own.
@@ -44,17 +43,21 @@ struct LogBook: Page {
         case ("returned", "how"):
             guard let id = opened else { break }
             (opened, focus) = (nil, Self.id(id))
-            if event.value["deleted"]?.flag == true, isMadeUp {
+            guard isMadeUp else { return yours.shown() }
+            if event.value["deleted"]?.flag == true {
                 madeUp?.remove(id, now: now)
                 (focus, say) = ("log-add", "Deleted from your log.")
+            } else if let changed = event.value["entry"].flatMap({ try? JSONDecoder.poopalz.decode(GutLogEntry.self, from: JSONEncoder().encode($0)) }), changed.id == id {
+                madeUp?.edit(id, now: now) { $0 = changed }
             }
         case ("press", "log-add"):
             news = nil
             go = .open("earlier", given: .fields(["pals": .number(isMadeUp ? Double(pals) : 0)]))
         case ("press", let id):
-            guard isMadeUp, let entry = log?.entries.first(where: { Self.id($0.id) == id }) else { break }
+            guard let entry = log?.entries.first(where: { Self.id($0.id) == id }) else { break }
             (news, opened) = (nil, entry.id)
-            let saved = try? JSONDecoder().decode(Value.self, from: JSONEncoder.poopalz.encode(entry))
+            // A real one is only named, as the page reads and saves it itself.
+            let saved = isMadeUp ? try? JSONDecoder().decode(Value.self, from: JSONEncoder.poopalz.encode(entry)) : .text(entry.id.uuidString)
             go = .open("how", given: .fields(["asking": .flag(false), "entry": saved ?? .nothing]))
         default: break
         }
@@ -137,7 +140,7 @@ struct LogBook: Page {
     private func list(_ log: GutLog, now: Date) -> [Node] {
         let isPrivate = "Your log is private. Poopalz can't read it."
         let top = [
-            Node("Text", "log-private", ["text": .text(log.entries.isEmpty || !isMadeUp ? isPrivate : "\(isPrivate) Tap “How it went” to say more about one."), "tone": "muted"]),
+            Node("Text", "log-private", ["text": .text(log.entries.isEmpty ? isPrivate : "\(isPrivate) Tap “How it went” to say more about one."), "tone": "muted"]),
             Node("Screen.Button", "log-add", ["label": "Add one from earlier", "variant": "soft"]),
         ] + (isUnsaved ? [
             Node("Alert", "log-unsaved", ["title": "Not saved", "text": .text(Self.unsaved), "tone": "warning"]),
@@ -170,9 +173,9 @@ struct LogBook: Page {
         return Node("Stack", "\(id)-row", ["gap": "small"], [
             Node("Heading", "\(id)-kind", ["text": "\(entry.type.emoji) \(entry.type.name)", "level": 3]),
             Node("Text", "\(id)-when", ["text": .text(when.compactMap(\.self).joined(separator: " · ")), "tone": "muted"]),
-        ] + (details.isEmpty ? [] : [Node("Text", "\(id)-details", ["text": .text(details)])]) + (isMadeUp ? [
+        ] + (details.isEmpty ? [] : [Node("Text", "\(id)-details", ["text": .text(details)])]) + [
             Node("Screen.Button", id, ["label": "How it went", "variant": "outline", "size": "sm"]),
-        ] : []))
+        ])
     }
 
     private func details(of entry: GutLogEntry) -> String {
