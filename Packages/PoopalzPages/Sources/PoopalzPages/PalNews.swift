@@ -13,11 +13,13 @@ struct PalNews {
     /// Each look has its own, so a late answer, maybe to somebody else, changes nothing.
     private var round = 0
     private var hasFetched = false
+    /// Our server doesn't know you any more, so the page goes to `Leaving`.
+    private(set) var isSignedOut = false
 
     static func isMine(_ id: String) -> Bool { id.hasPrefix("visits-") }
     private var id: String { "visits-\(round)" }
 
-    mutating func shown() { (round, hasFetched) = (round + 1, false) }
+    mutating func shown() { (round, hasFetched, isSignedOut) = (round + 1, false, false) }
 
     /// Somebody else is here now.
     mutating func forget() { latest = [] }
@@ -30,7 +32,9 @@ struct PalNews {
 
     mutating func answer(_ id: String, _ outcome: Outcome) {
         struct Feed: Decodable { var items: [FeedItem] }
-        guard id == self.id, let feed = outcome.read(Feed.self, by: .poopalz) else { return }
+        guard id == self.id else { return }
+        isSignedOut = outcome.isSignedOut
+        guard let feed = outcome.read(Feed.self, by: .poopalz) else { return }
         var seen: Set<String> = []
         latest = feed.items.filter { !$0.mine && PooType.onTheWheel.contains($0.type) }.sorted { $0.at > $1.at }.filter { seen.insert($0.from.id).inserted }
     }

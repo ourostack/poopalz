@@ -80,11 +80,11 @@ import Testing
         #expect(find("settings-log-gone", in: page.page(now: now)) == nil)
     }
 
-    @Test(arguments: ["signOut", "deleteAccount"])
-    func leavingGoesToFirstRunWithNoWayBack(question: String) {
+    @Test(arguments: [("signOut", Leaving.Why.signOut), ("deleteAccount", .deleteAccount)])
+    func leavingErasesWithNoWayBack(question: String, why: Leaving.Why) {
         var page = Settings(given: .nothing, now: now)
         returned(&page, agreed(to: question))
-        #expect(page.takeGo() == .start("hello"))
+        #expect(page.takeGo() == Leaving.go(why))
     }
 
     @Test func theSourcesAreAllThere() {

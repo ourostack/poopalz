@@ -25,7 +25,7 @@ struct SignIn: Page {
     }
 
     private(set) var step = Step.address
-    /// The account's token, once you're in.
+    /// The account's token, once you're in and this phone has kept who you are.
     private(set) var token: String?
     /// Whether that account was made just now.
     private(set) var isNew = false
@@ -52,6 +52,11 @@ struct SignIn: Page {
     /// What went wrong that isn't about one field.
     private var failure: String?
     private var waiting: (id: String, for: Waiting)?
+    private var saves = Saves(id: "signin-kept")
+    /// The token, until all of `saves` is done.
+    private var saving: String?
+    /// Nobody asks them anything else after this, so this is the end of the welcome.
+    private var isAlone = false
     private var jobs = 0
     /// A code works only with the secret it was asked for with, so nobody else can use one they read over your shoulder.
     private var secret: String?
@@ -63,7 +68,7 @@ struct SignIn: Page {
         case problem(String, suggestion: String? = nil)
     }
 
-    private var busy: Bool { waiting != nil }
+    private var busy: Bool { waiting != nil || saving != nil }
     private static let again: TimeInterval = 30, pause: TimeInterval = 0.7
 
     /// Being let in shows Drop.
@@ -131,6 +136,11 @@ struct SignIn: Page {
     }
 
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        if id == saves.id {
+            let next = saves.answered()
+            if saves.isDone { (token, saving) = (saving, nil) }
+            return next
+        }
         if let asked = lookingUp, asked.id == id { return lookedUp(asked.handle, outcome, now: now) }
         guard let waiting, waiting.id == id else { return nil }
         self.waiting = nil
@@ -147,14 +157,24 @@ struct SignIn: Page {
             guard let answer = try? JSONDecoder().decode(SignedIn.self, from: body), answer.token != nil || answer.proof != nil else { return oddAnswer() }
             secret = nil
             code.clear()
-            token = answer.token
-            if token == nil, let proof = answer.proof { (step, focus, foundBy) = (.name(proof: proof), "signin-name", answer.foundBy ?? []) }
+            if let token = answer.token { return keep(answer.me, token) }
+            if let proof = answer.proof { (step, focus, foundBy) = (.name(proof: proof), "signin-name", answer.foundBy ?? []) }
         case (.join, .response(200..<300, let body)):
             guard let made = try? JSONDecoder().decode(SignedIn.self, from: body), let token = made.token else { return oddAnswer() }
-            (self.token, isNew, isStillHidden) = (token, true, isFindable && made.findable == false)
+            (isNew, isStillHidden) = (true, isFindable && made.findable == false)
+            let me = try? JSONDecoder().decode(Value.self, from: body)
+            // First run says it to our server again while it's open. After that only today's iPhone app does, from this.
+            if isStillHidden, let id = me?["id"]?.text { saves.add([.save(setting: SavedAccount.findableToSend(id), .flag(true))]) }
+            return keep(me, token)
         default: return fail(waiting.for, outcome)
         }
         return nil
+    }
+
+    private mutating func keep(_ me: Value?, _ token: String) -> Job? {
+        saving = token
+        saves.add(SavedAccount.signedIn(me, token: token) + (isAlone ? [.save(setting: SavedAccount.onboarded, .flag(true))] : []))
+        return saves.next()
     }
 
     private mutating func fail(_ what: Waiting, _ outcome: Outcome) -> Job? {
@@ -389,9 +409,23 @@ struct Typed {
 private struct SendCode: Encodable { var to: String; var challenge: String }
 private struct UseCode: Encodable { var code: String; var verifier: String }
 private struct Join: Encodable { var name: String; var handle: String; var proof: String; var findable: Bool }
-private struct SignedIn: Decodable { var token: String?; var proof: String?; var foundBy: [String]?; var findable: Bool? }
+private struct SignedIn: Decodable { var token: String?; var me: Value?; var proof: String?; var foundBy: [String]?; var findable: Bool? }
 
 extension SignIn {
+    /// With no first run around it.
+    static func alone() -> SignIn {
+        var it = SignIn()
+        it.isAlone = true
+        return it
+    }
+
+    /// Somebody new who closed the app before first run was over, by the token this phone kept.
+    static func again(token: String) -> SignIn {
+        var it = SignIn()
+        (it.token, it.isNew) = (token, true)
+        return it
+    }
+
     /// Somebody made up, picking a name.
     static func pickingAName() -> SignIn {
         var it = SignIn()
