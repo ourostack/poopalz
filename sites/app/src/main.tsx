@@ -12,11 +12,14 @@ import "./index.css";
 const catalog = screenCatalog(parts as unknown as Parameters<typeof screenCatalog>[0]);
 
 function Screen(props: Pick<OuroScreenProps, "tree" | "onEvent">) {
+  const screen = <OuroScreen catalog={catalog} components={components} onProblems={(problems) => console.error("problems", JSON.stringify(problems))} {...props} />;
+  // It fills the window and has a bar and a main of its own.
+  if (props.tree.component === "Screen.Page") return screen;
   return (
     <PageShell>
       <main>
         <PageSection>
-          <OuroScreen catalog={catalog} components={components} onProblems={(problems) => console.error("problems", JSON.stringify(problems))} {...props} />
+          {screen}
         </PageSection>
       </main>
     </PageShell>

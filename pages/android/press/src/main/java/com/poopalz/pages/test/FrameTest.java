@@ -50,7 +50,9 @@ public class FrameTest {
             press("Done");
             see("To Maya");
             press("Feed");
-            assertTrue("never saw which tab is showing", phone.wait(Until.hasObject(By.desc("Feed, showing")), 10_000));
+            see("The Toilet");
+            assertTrue("never saw which tab is showing", phone.wait(Until.hasObject(By.selected(true).hasDescendant(By.text("Feed"))), 10_000)
+                || phone.hasObject(By.selected(true).text("Feed")));
             picture(look + "-feed");
             press("React 🙌");
             see("🙌 You, Maya");

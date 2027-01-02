@@ -37,6 +37,44 @@ struct FrameTests {
         #expect(heard(frame) == "drop: shown one shown")
     }
 
+    /// On the real pages, because the kits refuse a tree with a second title in it.
+    @Test(arguments: Frame.Tab.allCases) func theBarHasTheOnlyTitle(tab: Frame.Tab) throws {
+        func titles(_ node: Node) -> Int { (node.component == "Heading" && node.props["level"] == 1 ? 1 : 0) + node.children.map(titles).reduce(0, +) }
+        let given = Value.fields(["tab": .text(tab.rawValue)])
+        func drawn(_ kit: Frame.Kit) -> Node { Frame(given: given, now: now, kit: kit) { Pages.open($0, given: $1, now: $2) }.page(now: now) }
+
+        let web = drawn(.bar)
+        #expect(web.component == "Screen.Page")
+        #expect(web.props["title"] == .text(tab.title))
+        #expect(web.children.count == 2)
+        #expect(titles(web) == 0)
+
+        let android = drawn(.barAndTabs)
+        #expect(android.component == "Screen.TabView")
+        #expect(android.children.filter { !$0.children.isEmpty }.map(\.id) == [tab.id])
+        let page = try #require(android.children.flatMap(\.children).first)
+        #expect(page.component == "Screen.Page")
+        #expect(page.props["title"] == .text(tab.title))
+        #expect(!page.children.isEmpty)
+        #expect(titles(android) == 0)
+    }
+
+    @Test func thePlatformsOwnTabsChooseATab() {
+        var frame = Frame(given: .fields(["tab": "drop"]), now: now, kit: .barAndTabs) { name, _, _ in Spy(name: name, given: "") }
+        func select(_ tab: Value) -> Event { Event(id: "frame", name: "select", value: .fields(["tab": tab])) }
+        _ = frame.hear(select("frame-me"), now: now)
+        #expect(frame.tab == .me)
+        #expect(frame.page(now: now).props["current"] == "frame-me")
+        // The platform has said it already.
+        #expect(frame.takeSay() == nil)
+        #expect(frame.hear(select("frame-me"), now: now) == nil)
+        _ = frame.hear(select("nowhere"), now: now)
+        #expect(frame.tab == .me)
+        // A tab's page may have tabs of its own.
+        _ = frame.hear(Event(id: "other", name: "select", value: .fields(["tab": "frame-drop"])), now: now)
+        #expect(frame.tab == .me)
+    }
+
     @Test func whatHappensGoesToTheTabThatsShowing() {
         var frame = frame()
         _ = frame.hear(press("frame-feed"), now: now)

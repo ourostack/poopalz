@@ -7,8 +7,10 @@ export default async function ({ page, see, picture }) {
   await press("Maya");
   await press("Done");
   await see("To Maya");
+  await page.getByRole("heading", { name: "Poopalz", level: 1 }).waitFor();
   await press("Feed");
   await page.getByRole("button", { name: "Feed, showing" }).waitFor();
+  await page.getByRole("heading", { name: "The Toilet", level: 1 }).waitFor();
   await see("🙌 Maya");
   await picture("feed");
   await press("React 🙌");
