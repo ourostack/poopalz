@@ -104,6 +104,9 @@ struct RealPals {
     /// There is somebody, whose pals aren't made up.
     var isReal: Bool { who != nil && who != .nobody }
 
+    /// The phone has given what our server knows them by.
+    var canAsk: Bool { mine.token != nil }
+
     // MARK: Your account
 
     var code: String { account["inviteCode"]?.text ?? "" }

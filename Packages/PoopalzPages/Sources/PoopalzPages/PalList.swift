@@ -33,6 +33,8 @@ struct PalList: Page {
     private var knowsAll = true
     /// Why the list didn't come.
     private var listTrouble: String?
+    /// They pulled the page down, and the list hasn't come yet.
+    private var isPulled = false
     /// A link's invite, until the phone has said who is here.
     private var link: String?
     private var pushAsking = PushAsking()
@@ -50,6 +52,9 @@ struct PalList: Page {
     init(requests: [Pal], pals: [Pal], invited: [InvitedPerson], suggestions: [Suggestion], code: String, calendar: Calendar) {
         (self.requests, self.pals, self.invited, self.suggestions, self.code, self.calendar) = (requests, pals, invited, suggestions, code, calendar)
     }
+
+    /// Nobody can send new ones while they're made up.
+    var isRefreshing: Bool? { real.isReal ? isPulled : nil }
 
     func page(now: Date) -> Node {
         let title = Node("Heading", "pals-title", ["text": "My Pals", "level": 1])
@@ -182,6 +187,9 @@ struct PalList: Page {
             link = event.value["invite"]?.text ?? link
             isComingUp = who == nil
             real.shown()
+        case "refresh" where isRefreshing == false:
+            (news, isPulled) = (nil, true)
+            real.shown()
         case "again":
             if listTrouble != nil { real.look() }
             if let offer, offer.from == nil { real.lookUp(offer.code) }
@@ -204,10 +212,14 @@ struct PalList: Page {
         case .nothing: break
         case .phone:
             takeKept()
+            if isPulled, !real.canAsk { noList(Self.unclear) }
             // There's nobody to ping while they're made up.
             if real.isReal, let job = pushAsking.shown() { return job }
-        case .list(let list): take(list, now: now)
-        case .noList(let trouble): listTrouble = trouble
+        case .list(let list):
+            if listTrouble != nil, news?.isBad == true { news = nil }
+            isPulled = false
+            take(list, now: now)
+        case .noList(let trouble): noList(trouble)
         case .inviter(let code, let outcome): heardWhoInvited(code, outcome)
         case .done(let change, let outcome): done(change, outcome, now: now)
         }
@@ -232,8 +244,8 @@ struct PalList: Page {
             return
         }
         (requests, pals, invited, suggestions, code, knowsAll) = ([], [], [], [], "", false)
-        (offer, inviteIsDead, news, pushAsking) = (nil, false, nil, PushAsking())
-        listTrouble = new == .unclear ? "Can't tell who's here right now. Try again in a moment." : nil
+        (offer, inviteIsDead, news, isPulled, pushAsking) = (nil, false, nil, false, PushAsking())
+        listTrouble = new == .unclear ? Self.unclear : nil
     }
 
     private mutating func takeKept() {
@@ -245,6 +257,14 @@ struct PalList: Page {
             self.link = nil
             opened(InviteLink.code(fromInput: link))
         } else if let offer, offer.from == nil { real.lookUp(offer.code) }
+    }
+
+    private mutating func noList(_ trouble: String) {
+        listTrouble = trouble
+        guard isPulled else { return }
+        isPulled = false
+        // With nobody on the page, it says so where they'd be.
+        if pals.isEmpty, !knowsAll { say = trouble } else { tell(trouble, isBad: true) }
     }
 
     private mutating func take(_ list: RealPals.List, now: Date) {
@@ -449,6 +469,7 @@ struct PalList: Page {
     private static func hideID(_ person: Suggestion) -> String { "suggestion-\(person.id)-hide" }
     private static func duo(_ pal: Pal) -> String { "You and \(pal.name) are a duo 🙌" }
     private static let unknownInvite = "invite_not_found"
+    private static let unclear = "Can't tell who's here right now. Try again in a moment."
     private static let dead = "This invite has gone down the drain"
     private static func askID(_ person: Suggestion) -> String { "suggestion-\(person.id)-ask" }
 }

@@ -272,7 +272,8 @@ struct Frame: Page {
     }
 
     private func titled(_ id: String, _ children: [Node]) -> Node {
-        Node("Screen.Page", id, ["title": .text(tab.title), "fill": .text(Self.brown)], children)
+        let refresh: [String: Prop] = pages[tab]?.isRefreshing.map { ["refreshable": true, "refreshing": .flag($0)] } ?? [:]
+        return Node("Screen.Page", id, ["title": .text(tab.title), "fill": .text(Self.brown)].merging(refresh) { $1 }, children)
     }
 
     /// `Palette.brown` in the iPhone app.
