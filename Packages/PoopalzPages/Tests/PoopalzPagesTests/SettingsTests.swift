@@ -63,8 +63,8 @@ import Testing
         #expect(labels(page).contains("Turn off finding me"))
     }
 
-    @Test(arguments: [(Outcome.failed("missing"), true), (.failed("unsupported"), true), (.value(.flag(false), bytes: []), true),
-                      (.value(.flag(true), bytes: []), false), (.failed("damaged"), false), (.failed("locked"), false)])
+    @Test(arguments: [(Outcome.failed("missing"), true), (.value(.flag(false), bytes: []), true),
+                      (.value(.flag(true), bytes: []), false), (.failed("damaged"), false)])
     func itSaysWhatYouChoseAboutReports(saved: Outcome, isOn: Bool) {
         var page = Settings(given: .nothing, now: now)
         let read = page.hear(Event(id: "settings", name: "shown"), now: now)
@@ -72,6 +72,25 @@ import Testing
         #expect(labels(page).allSatisfy { !$0.hasSuffix("reports") })
         _ = page.answer(read?.id ?? "", saved, now: now)
         #expect(labels(page).contains(isOn ? "Turn off reports" : "Turn on reports"))
+    }
+
+    /// It can't be read just now, or this place keeps no choice.
+    @Test(arguments: ["locked", "timed-out", "unsupported"]) func aChoiceNobodyCanReadIsntShown(trouble: String) {
+        var page = Settings(given: .nothing, now: now)
+        let read = page.hear(Event(id: "settings", name: "shown"), now: now)
+        _ = page.answer(read?.id ?? "", .failed(trouble), now: now)
+        #expect(labels(page).allSatisfy { !$0.hasSuffix("reports") })
+        #expect(page.hear(Event(id: "settings", name: "shown"), now: now)?.work == read?.work)
+    }
+
+    @Test func whatWasLeftWhenTheyWentBackTooSoonIsDeletedTheNextTime() {
+        var page = Settings(given: .nothing, now: now)
+        let read = page.hear(Event(id: "settings", name: "shown"), now: now)
+        let job = page.answer(read?.id ?? "", .value(.flag(true), bytes: []), now: now)
+        #expect(job?.work == .ask(kind: "setting-delete", input: .fields(["key": "poopalz.comingBack"])))
+        // Having it on again meanwhile doesn't keep the rest.
+        _ = press(&page, "settings-telemetry")
+        #expect(page.answer(job?.id ?? "", .value(.nothing, bytes: []), now: now)?.work == .ask(kind: "setting-delete", input: .fields(["key": "poopalz.unsentCounts"])))
     }
 
     @Test func turningReportsOffIsSavedAndForgetsWhatWasCounted() {

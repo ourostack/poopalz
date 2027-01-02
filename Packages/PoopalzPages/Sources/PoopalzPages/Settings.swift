@@ -89,8 +89,8 @@ struct Settings: Page {
     private func readHelpsFix() -> Job { Job(id: "helps-fix", work: .ask(kind: "setting-read", input: .fields(["key": .text(Self.offKey)]))) }
 
     /// One after the other, because a page asks for one thing at a time.
-    private func forget(_ at: Int) -> Job? {
-        guard helpsFix == false, Self.counted.indices.contains(at) else { return nil }
+    private mutating func forget(_ at: Int) -> Job {
+        guard Self.counted.indices.contains(at) else { return ask("look") }
         return Job(id: "forget \(at)", work: .ask(kind: "setting-delete", input: .fields(["key": .text(Self.counted[at])])))
     }
 
@@ -102,17 +102,21 @@ struct Settings: Page {
 
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
         if id == "helps-fix" {
-            // Somewhere that keeps nothing has nobody's no to lose. What can't be read may be one.
-            if helpsFix == nil { helpsFix = [.failed("missing"), .failed("unsupported"), .value(.flag(false), bytes: [])].contains(outcome) }
-            return ask("look")
+            // What can't be read at all may be a no. What can't be read just now is asked again the next time this shows, and
+            // somewhere that can't keep a choice doesn't offer one.
+            if helpsFix == nil, ![.failed("locked"), .failed("timed-out"), .failed("unsupported")].contains(outcome) {
+                helpsFix = [.failed("missing"), .value(.flag(false), bytes: [])].contains(outcome)
+            }
+            // They may have left before all of it was gone.
+            return outcome == .value(.flag(true), bytes: []) ? forget(0) : ask("look")
         }
         if id.hasPrefix("save ") {
             guard id == "save \(saves)" else { return nil }
-            if case .failed(let why) = outcome, why != "unsupported" {
+            if case .failed = outcome {
                 helpsFix = nil
                 return readHelpsFix()
             }
-            return forget(0)
+            return helpsFix == false ? forget(0) : nil
         }
         if id.hasPrefix("forget ") { return forget((Int(id.dropFirst(7)) ?? Self.counted.count) + 1) }
         guard case .value(let said, _) = outcome else { return nil }
