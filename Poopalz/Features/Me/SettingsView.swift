@@ -105,6 +105,7 @@ private struct IdeasPingsToggle: View {
         }
         .tint(Palette.teal)
         .accessibilityIdentifier("settings.ideasPings")
+        .task { await model.learnIdeasPings() }
     }
 }
 

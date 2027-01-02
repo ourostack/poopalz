@@ -10,7 +10,7 @@ struct LeavingTests {
     private static let drop = "0B8F7A5E-0000-4000-8000-00000000000A"
     private static let log = Data(#"{"entries":[{"id":"\#(drop)"}]}"#.utf8)
     /// What only the person who was here needs.
-    private static let whoWasHere: Set = ["account", "onboarded", "pals", "ownWords", "lastLines", "sawStreaks", "sawReactions", "ranPooping", "poopingDeck", "poopingLast", "poopingMet", "poopingOffer"]
+    private static let whoWasHere: Set = ["registeredToken", "account", "onboarded", "pals", "ownWords", "lastLines", "sawStreaks", "sawReactions", "ranPooping", "poopingDeck", "poopingLast", "poopingMet", "poopingOffer"]
     private static let others: Set = ["backup.PAL", "toShow.PAL"]
 
     /// Sam's phone, with everything the app keeps on it, and some of what a pal who was here before left.
@@ -24,6 +24,7 @@ struct LeavingTests {
         it.phone["poopalz.backup.PAL"] = backup("k2")
         it.phone["poopalz.toShow.PAL"] = .list(["b"])
         it.phone["poopalz.rememberWhere"] = .fields(["SAM": .flag(true), "PAL": .flag(true)])
+        it.phone["poopalz.registeredToken"] = "0a1b"
         it.phone["poopalz.logOwner"] = "SAM"
         it.phone["poopalz.looseOwner"] = "PAL"
         it.phone["poopalz.lastHere"] = "SAM"
@@ -89,7 +90,7 @@ struct LeavingTests {
         #expect(it.files == before.files)
         #expect(Set(before.keys.keys).subtracting(it.keys.keys) == ["api-token"])
         #expect(!it.hasExport && !it.hasDropsAsleep)
-        #expect(it.requests.suffix(1) == ["DELETE /v1/session"])
+        #expect(it.requests.suffix(1) == ["DELETE /v1/session?device=0a1b"])
         // Signing in shows already, whatever our server says.
         #expect(it.prop("signin-address", "label") != nil)
         #expect(it.last["canBack"] as? Bool == false)

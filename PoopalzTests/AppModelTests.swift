@@ -353,6 +353,21 @@ struct AppModelTests {
         await until { told.withLock { $0 }.count == 4 }
         #expect(told.withLock { $0 } == [address, nil, address, nil])
         #expect(await fake.devices.isEmpty)
+
+        // Back on. Our server needs the token again before it says where the news goes.
+        phone.says = true
+        await model.registerForPushIfAllowed()
+        await ideas.refresh()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(told.withLock { $0 }.count == 4)
+        await model.didRegister(deviceToken: Data([1]))
+        await until { told.withLock { $0 }.count == 5 }
+        #expect(told.withLock { $0 } == [address, nil, address, nil, address])
+
+        // Another of their phones turned them off.
+        _ = try await fake.setIdeasPings(false)
+        await model.learnIdeasPings()
+        #expect(model.account?.ideasPings == false)
     }
 
     @Test func aPhoneThatCouldntRegisterSaysSoUntilItCan() async throws {

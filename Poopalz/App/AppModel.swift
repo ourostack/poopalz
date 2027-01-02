@@ -732,12 +732,23 @@ final class AppModel {
         let (session, start) = (session, ContinuousClock.now)
         func check() throws { guard account?.id == id, self.session == session else { throw URLError(.userAuthenticationRequired) } }
         try check()
-        if await permission.status() == .on {
+        var isOn = await permission.status() == .on
+        if !isOn, let token = defaults.string(forKey: Keys.registeredToken) {
+            // With pings back on, our server needs the token again before it's asked.
+            registered = nil
+            try await api.forgetDevice(apnsToken: token)
+            try check()
+            defaults.removeObject(forKey: Keys.registeredToken)
+            isOn = await permission.status() == .on
+            if isOn {
+                // They came back on meanwhile, and that may have taken the new registration away.
+                registered = nil
+                await permission.register()
+            }
+        }
+        if isOn {
             while registered == nil, start.duration(to: .now) < longestToken { try await Task.sleep(for: .milliseconds(100)) }
             guard registered == true else { throw URLError(.timedOut) }
-        } else if let token = defaults.string(forKey: Keys.registeredToken) {
-            try await api.forgetDevice(apnsToken: token)
-            defaults.removeObject(forKey: Keys.registeredToken)
         }
         try check()
         let address = try await api.ideasAddress()
@@ -747,6 +758,16 @@ final class AppModel {
 
     /// Pings about your ideas, by themselves. They can't be chosen while this phone shows no pings at all.
     var canChooseIdeasPings: Bool { ideas != nil && pings == .on && account?.ideasPings != nil }
+
+    /// The choice is the account's, so another phone may have changed it.
+    func learnIdeasPings() async {
+        let (id, session, was) = (account?.id, session, account?.ideasPings)
+        guard let said = try? await api.me(), let pings = said.ideasPings, pings != was else { return }
+        // One they made here meanwhile is newer.
+        guard var me = account, me.id == id, said.id == id, self.session == session, me.ideasPings == was else { return }
+        me.ideasPings = pings
+        refresh(me)
+    }
 
     func setIdeasPings(_ on: Bool) async throws {
         let (id, session) = (account?.id, session)
