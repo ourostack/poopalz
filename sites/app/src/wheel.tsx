@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import type { OuroScreenPartProps } from "@/components/ouro/ouro-screen/ouro-screen";
+import { Bubble, PooWindow, usePoo } from "./poo";
 import { angleOf, coast, follow, grab, nearestStop, onTop, release, stopFor, TURN, under, type Turning } from "./ouro-turn";
 
 const cream = "#fcf5eb", teal = "#61afae", brown = "#71421d";
@@ -18,9 +19,9 @@ function slice(width: number) {
   return `M${-x * outer} ${y * outer}A${outer} ${outer} 0 0 1 ${x * outer} ${y * outer}L${x * inner} ${y * inner}A${inner} ${inner} 0 0 0 ${-x * inner} ${y * inner}Z`;
 }
 
-/** `App.Wheel` in pages/parts/parts.json, as Poopalz/Features/Wheel/PooWheel.swift turns and draws it. */
+/** `App.Wheel` in pages/parts/App.Wheel.json, as Poopalz/Features/Wheel/PooWheel.swift turns and draws it. */
 export function Wheel({ node, emit }: OuroScreenPartProps) {
-  const { label, options, names, marks, tags, fills, chosen, action, prompt } = node.props as Record<"options" | "names" | "marks" | "tags" | "fills", string[]> & Record<"label" | "chosen" | "action", string> & { prompt?: string };
+  const { label, options, names, marks, tags, fills, chosen, action, prompt, poo: owner, alone, around } = node.props as Record<"options" | "names" | "marks" | "tags" | "fills", string[]> & Record<"label" | "chosen" | "action", string> & { prompt?: string; poo?: string; alone?: boolean; around?: string };
   const count = options.length;
   const [rotation, setRotation] = useState(() => stopFor(Math.max(0, options.indexOf(chosen)), 0, count));
   /** Where it's settling, which is already the one that's picked. */
@@ -37,6 +38,9 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
   const top = onTop(rest ?? rotation, count);
 
   const turn = (to: number) => setRotation((at.current = to));
+  /** The kind a ring turned this far is on. */
+  const kindAt = (to: number) => options[onTop(to, count)]!;
+  const poo = usePoo(owner, alone ?? false, around, (what) => emit("remember", { what }), () => kindAt(at.current));
   const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function halt() {
@@ -61,7 +65,8 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
     halt();
     const from = at.current, reduced = still();
     setRest(to);
-    const option = options[onTop(to, count)]!;
+    const option = kindAt(to);
+    poo.settle(option);
     if (tells && option !== picked.current) told.current.push(option);
     if (tells && (option !== picked.current || (means && prompt))) emit("pick", { option });
     picked.current = option;
@@ -97,6 +102,7 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
     if (finger.current || event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     halt();
+    poo.touch();
     setRest(null);
     finger.current = { id: event.pointerId, turning: grab(at.current, angle(event), event.timeStamp / 1000), x: event.clientX, y: event.clientY, moved: 0 };
   }
@@ -106,7 +112,9 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
     if (held?.id !== event.pointerId) return;
     held.turning = follow(held.turning, angle(event), event.timeStamp / 1000);
     held.moved = Math.max(held.moved, Math.hypot(event.clientX - held.x, event.clientY - held.y));
+    const by = held.turning.rotation - at.current;
     turn(held.turning.rotation);
+    poo.turn(kindAt(at.current), by, held.turning.speed);
   }
 
   function lift(event: PointerEvent) {
@@ -122,7 +130,12 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
     const { rest, coastFor } = release(held.turning, event.timeStamp / 1000, count, still());
     if (!coastFor) return settle(rest, { means: true });
     coasting.current = true;
-    run(coastFor, (time) => coast(held.turning, time), () => settle(rest, { means: true }));
+    const speed = Math.max(-TURN.fastest, Math.min(TURN.fastest, held.turning.speed));
+    run(coastFor, (time) => {
+      const to = coast(held.turning, time);
+      poo.turn(kindAt(to), to - at.current, speed * TURN.friction ** time);
+      return to;
+    }, () => settle(rest, { means: true }));
   }
 
   function lose(event: PointerEvent) {
@@ -136,6 +149,7 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
     const to = { Enter: here, " ": here, ArrowRight: top + 1, ArrowUp: top + 1, ArrowLeft: top - 1, ArrowDown: top - 1, Home: 0, End: count - 1 }[event.key];
     if (to === undefined || finger.current || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
+    poo.touch();
     settle(stopFor((to + count) % count, rest ?? at.current, count), { means: true });
   }
 
@@ -166,10 +180,14 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
     emit("send");
   }
 
+  const pressing = {
+    "aria-label": prompt ?? `${action}, with ${tags[top]}`, onPointerDown: down, onPointerMove: slide, onClick: press,
+    onKeyDown: (event: KeyboardEvent) => { if (!event.repeat && (event.key === "Enter" || event.key === " ")) keyStopped.current = stop(); },
+  };
   const wide = 360 / count, out = (outer + inner) / 2;
   const order = options.map((_, index) => index).sort((a, b) => Number(a === top) - Number(b === top));
-  return (
-    <div className="relative mx-auto aspect-square w-full select-none" style={{ maxWidth: "min(25rem, 50svh)" }}>
+  const wheel = (
+    <div className="@container relative mx-auto aspect-square w-full select-none" style={{ maxWidth: "min(25rem, 50svh)" }}>
       <div role="slider" tabIndex={0} data-ouro-screen-node={node.id} aria-label={label} aria-valuemin={1} aria-valuemax={count} aria-valuenow={top + 1} aria-valuetext={names[top]} aria-description={prompt && `Press Enter to pick ${names[top]}`}
         className="size-full touch-none cursor-grab rounded-full outline-none focus-visible:ring-4 focus-visible:ring-ring active:cursor-grabbing"
         onPointerDown={land} onPointerMove={move} onPointerUp={lift} onPointerCancel={lose} onLostPointerCapture={lose} onKeyDown={key}>
@@ -186,21 +204,35 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
           })}
         </svg>
       </div>
-      <button type="button" disabled={!!prompt} aria-label={prompt ?? `${action}, with ${tags[top]}`} onPointerDown={down} onPointerMove={slide} onClick={press}
-        onKeyDown={(event) => { if (!event.repeat && (event.key === "Enter" || event.key === " ")) keyStopped.current = stop(); }}
-        className="absolute inset-[24%] cursor-pointer touch-manipulation rounded-full outline-none transition-transform duration-150 focus-visible:ring-4 focus-visible:ring-ring active:scale-[0.97] disabled:cursor-default disabled:active:scale-100 motion-reduce:transition-none">
-        <svg viewBox="-104 -104 208 208" aria-hidden className="pointer-events-none size-full overflow-visible" textAnchor="middle">
-          <path d={teardrop} fill={teal} stroke={cream} strokeWidth={6} strokeLinejoin="round" style={{ filter: "drop-shadow(0 3px 6px rgb(0 0 0 / 0.18))" }} />
-          <text y={prompt ? 0 : 14} fontSize={26} fontWeight={600} fill={brown} dominantBaseline="central">{prompt ?? tags[top]}</text>
-          {!prompt && (
-            <>
-              <text y={-32} fontSize={48} dominantBaseline="central">{marks[top]}</text>
-              <rect x={-action.length * 7 - 16} y={37} width={action.length * 14 + 32} height={32} rx={16} fill={cream} />
-              <text y={53.5} fontSize={18} fontWeight={800} letterSpacing={1} fill={brown} dominantBaseline="central">{action.toUpperCase()}</text>
-            </>
-          )}
-        </svg>
-      </button>
+      {owner !== undefined ? (
+        <>
+          <PooWindow poo={poo} />
+          {/* Across the bottom of the window, so the rest of it is his to be poked in. */}
+          <button type="button" {...pressing}
+            className="absolute left-1/2 flex h-(--high) w-[42cqw] -translate-x-1/2 cursor-pointer touch-manipulation flex-col items-center justify-center rounded-full bg-[#71421d] leading-tight text-[#fcf5eb] outline-none transition-transform duration-150 focus-visible:ring-4 focus-visible:ring-ring active:scale-[0.97] motion-reduce:transition-none dark:bg-[#d9a272] dark:text-[#1e140e]"
+            style={{ "--high": "clamp(44px, 14.25cqw, 50px)", top: "calc(80.75cqw - var(--high))", boxShadow: "0 3px 6px rgb(0 0 0 / 0.25)" } as CSSProperties}>
+            <span className="font-extrabold" style={{ fontSize: "clamp(14px, 5.25cqw, 17px)" }}>{action}</span>
+            <span className="font-bold" style={{ fontSize: "clamp(11px, 4cqw, 13px)" }}>{tags[top]}</span>
+          </button>
+        </>
+      ) : (
+        <button type="button" disabled={!!prompt} {...pressing}
+          className="absolute inset-[24%] cursor-pointer touch-manipulation rounded-full outline-none transition-transform duration-150 focus-visible:ring-4 focus-visible:ring-ring active:scale-[0.97] disabled:cursor-default disabled:active:scale-100 motion-reduce:transition-none">
+          <svg viewBox="-104 -104 208 208" aria-hidden className="pointer-events-none size-full overflow-visible" textAnchor="middle">
+            <path d={teardrop} fill={teal} stroke={cream} strokeWidth={6} strokeLinejoin="round" style={{ filter: "drop-shadow(0 3px 6px rgb(0 0 0 / 0.18))" }} />
+            <text y={prompt ? 0 : 14} fontSize={26} fontWeight={600} fill={brown} dominantBaseline="central">{prompt ?? tags[top]}</text>
+            {!prompt && (
+              <>
+                <text y={-32} fontSize={48} dominantBaseline="central">{marks[top]}</text>
+                <rect x={-action.length * 7 - 16} y={37} width={action.length * 14 + 32} height={32} rx={16} fill={cream} />
+                <text y={53.5} fontSize={18} fontWeight={800} letterSpacing={1} fill={brown} dominantBaseline="central">{action.toUpperCase()}</text>
+              </>
+            )}
+          </svg>
+        </button>
+      )}
     </div>
   );
+  // On its own, so what he says stays over the wheel but goes under the page's bar.
+  return owner === undefined ? wheel : <div className="isolate"><Bubble poo={poo} />{wheel}</div>;
 }

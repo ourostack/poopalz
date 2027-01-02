@@ -13,6 +13,8 @@ import androidx.test.uiautomator.Until;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.util.regex.Pattern;
+
 @RunWith(AndroidJUnit4.class)
 public class WheelTest {
     private final UiDevice phone = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
@@ -20,7 +22,7 @@ public class WheelTest {
     /** The page is taller than the screen, so what isn't there yet may be further down or up. */
     private void see(String words) {
         for (int tries = 0; tries < 12; tries++) {
-            if (phone.wait(Until.hasObject(By.text(words)), tries == 0 ? 30_000 : 1_000)) return;
+            if (tries == 0 ? Seen.here(phone, By.text(words)) : phone.wait(Until.hasObject(By.text(words)), 1_000)) return;
             // Down the edge, because a finger on the wheel turns it.
             int edge = phone.getDisplayWidth() / 40, high = phone.getDisplayHeight() * 2 / 5, low = phone.getDisplayHeight() * 3 / 5;
             phone.swipe(edge, tries < 6 ? low : high, edge, tries < 6 ? high : low, 20);
@@ -29,9 +31,15 @@ public class WheelTest {
     }
 
     private void press(String label) {
-        see(label);
-        phone.findObject(By.text(label)).click();
+        Press.on(phone, By.text(label), () -> see(label));
         phone.waitForIdle();
+    }
+
+    private void sideBySide(String one, String other) {
+        see(one);
+        see(other);
+        int apart = phone.findObject(By.text(one)).getVisibleCenter().y - phone.findObject(By.text(other)).getVisibleCenter().y;
+        assertTrue("not side by side: " + one + " and " + other, Math.abs(apart) < 12);
     }
 
     private void sees(String label) {
@@ -57,9 +65,16 @@ public class WheelTest {
     public void droppingOne() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
             see("To all 2 pals");
             picture(look);
+            // He wakes, moves and says things, and is still there after a poke and a pull.
+            phone.wait(Until.hasObject(By.descStartsWith("Your poo")), 10_000);
+            Rect him = phone.findObject(By.descStartsWith("Your poo")).getVisibleBounds();
+            phone.click(him.centerX(), him.centerY());
+            picture(look + "-poked");
+            phone.swipe(him.centerX(), him.centerY(), him.centerX() + him.width() / 4, him.centerY(), 30);
+            assertTrue("he left", phone.wait(Until.hasObject(By.descStartsWith("Your poo")), 10_000));
             // By its inner edge, where a square middle would reach.
             Point inner = at(-5, 0.33);
             phone.click(inner.x, inner.y);
@@ -73,17 +88,64 @@ public class WheelTest {
             see("“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”");
             press("🎲 Another line");
             see("“🕯️ Sam needs a candle. Maybe two.\u00a0😷”");
+            sideBySide("🎲 Another line", "Write your own");
+            sideBySide("To all 2 pals", "Pick who gets it");
             press("Pick who gets it");
             press("Maya");
             see("To Maya");
             picture(look + "-picking");
             press("Done");
             for (int tries = 0; tries < 6 && !phone.hasObject(By.desc("Send, with #stanky")); tries++) phone.swipe(20, phone.getDisplayHeight() * 2 / 5, 20, phone.getDisplayHeight() * 3 / 5, 20);
-            sees("Send, with #stanky");
+            Still.wait(phone, By.desc("Send, with #stanky"));
             phone.findObject(By.desc("Send, with #stanky")).click();
-            see("Flush 🚽");
+            press("Flush 🚽");
+            see("Quick question, just down there. No ads. Ever.");
+            see("Want to know when your pals poo?");
+            see("Not now");
+            picture(look + "-pings");
+            press("Yes, ping me");
+            assertTrue("Android never asked", phone.wait(Until.hasObject(By.res(Pattern.compile(".*:id/permission_allow_button"))), 30_000));
+            phone.findObject(By.res(Pattern.compile(".*:id/permission_allow_button"))).click();
+            assertTrue("the question stayed", phone.wait(Until.gone(By.text("Want to know when your pals poo?")), 30_000));
+            assertTrue("never asked how it was", phone.wait(Until.hasObject(By.textStartsWith("How was the one")), 30_000));
+            // Opened again by a link that names a kind, it still knows the last line sent.
+            Thread.sleep(1000);
+            phone.executeShellCommand("am force-stop com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop?kind=stanky&idea=yours com.poopalz.pages");
+            sees("Send, with #stanky");
+            see("“🦨 A skunk just complimented Sam.\u00a0😷”");
+            see("Your idea: a poo with a little hat");
+            picture(look + "-idea");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
+        }
+    }
+
+    /** A pal who has just been drops in, and he tells you. */
+    @Test
+    public void aVisit() throws Exception {
+        for (String look : new String[] {"light", "dark"}) {
+            phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop?visit=yes com.poopalz.pages");
+            assertTrue("nobody visited", phone.wait(Until.hasObject(By.descStartsWith("Your poo, with Felix’s #stanky, from ")), 30_000));
+            Thread.sleep(1500);
+            picture(look + "-visit");
+            App.clear(phone);
+        }
+    }
+
+    @Test
+    public void standingStill() throws Exception {
+        phone.executeShellCommand("settings put global animator_duration_scale 0");
+        try {
+            phone.executeShellCommand("cmd uimode night no");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
+            see("To all 2 pals");
+            assertTrue("he isn't there", phone.wait(Until.hasObject(By.descStartsWith("Your poo")), 10_000));
+            picture("still-light");
+        } finally {
+            phone.executeShellCommand("settings put global animator_duration_scale 1");
+            App.clear(phone);
         }
     }
 }

@@ -25,6 +25,18 @@ public struct ProductEvent: RawRepresentable, Hashable, Sendable, Codable {
     public static let inviteAccepted = Self(rawValue: "invite_accepted")
     public static let dropLogged = Self(rawValue: "drop_logged")
 
+    /// Something you did, whether it worked and roughly how long it took, such as `did.drop-log.worked.under_1s`.
+    public static func did(_ action: String, _ outcome: String, ms: Int) -> Self {
+        let took = switch ms {
+        case ..<300: "under_300ms"
+        case ..<1_000: "under_1s"
+        case ..<3_000: "under_3s"
+        case ..<10_000: "under_10s"
+        default: "longer"
+        }
+        return Self(rawValue: "did.\(action).\(outcome).\(took)")
+    }
+
     // From opening the app to sending one.
     public static let opened = Self(rawValue: "opened")
 

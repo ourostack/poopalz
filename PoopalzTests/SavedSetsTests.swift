@@ -16,7 +16,7 @@ import PoopalzCore
 
     @Test func hasEverySet() {
         let kinds = Set(Self.sets.map { $0.split(separator: "/").last! })
-        #expect(kinds == ["long-log", "damaged-log", "damaged-log-moved-aside", "unsent-drops", "backup-off", "two-accounts", "signed-out"])
+        #expect(kinds == ["long-log", "damaged-log", "damaged-log-moved-aside", "unsent-drops", "backup-off", "two-accounts", "signed-out", "saved-by-a-page"])
     }
 
     @Test(arguments: sets) func todaysAppFindsEverything(in set: String) async throws {
@@ -37,19 +37,21 @@ import PoopalzCore
         let there: There
         private let set: URL
         let folder: URL
+        /// The name its settings are under.
+        let suite = "poopalz.tests.\(UUID().uuidString)"
         let defaults: UserDefaults
-        let tokens = MemoryTokenStore(), keys = MemoryLogKeyStore()
+        let tokens: any TokenStore
+        let keys: any LogKeyStore
         let fake = FakePoopalzService(seed: .crowd(now: Phone.made))
         private let backups: [String: LockedLog]
         /// When the sets were saved. Any later and their unsent drops are too old to go.
         static let made = Date(timeIntervalSince1970: 1_798_718_400)
 
-        init(_ set: URL) throws {
+        init(_ set: URL, tokens: any TokenStore = MemoryTokenStore(), keys: any LogKeyStore = MemoryLogKeyStore()) throws {
             func read<T: Decodable>(_ name: String, _ kind: T.Type) throws -> T { try JSONDecoder().decode(kind, from: Data(contentsOf: set.appendingPathComponent(name))) }
-            self.set = set
+            (self.set, self.tokens, self.keys) = (set, tokens, keys)
             there = try read("there.json", There.self)
             backups = try read("backups.json", [String: LockedLog].self)
-            let suite = "poopalz.tests.\(UUID().uuidString)"
             defaults = try #require(UserDefaults(suiteName: suite))
             let settings = try PropertyListSerialization.propertyList(from: Data(contentsOf: set.appendingPathComponent("settings.plist")), format: nil)
             for (name, value) in try #require(settings as? [String: Any]) { defaults.set(value, forKey: name) }
@@ -60,7 +62,7 @@ import PoopalzCore
                 if item.service == "com.poopalz.app" { tokens.setToken(String(data: data, encoding: .utf8)); continue }
                 // An account's id has no dot in it, so the key's own id is what comes after the first.
                 let name = item.account.split(separator: ".", maxSplits: 1).map(String.init)
-                keys.save(data, keyID: name[1], accountID: name[0])
+                try keys.save(data, keyID: name[1], accountID: name[0])
             }
         }
 
@@ -141,16 +143,20 @@ import PoopalzCore
                 }
             }
         }
+
+        /// The key is still there and still opens the backup, or the app would stop backing up.
+        func opensTheBackup() async throws {
+            let model = await open()
+            await fake.setOffline(false)
+            await model.syncLog()
+            #expect(model.backup.status == .saved)
+            let id = try #require(there.account)
+            #expect(model.backup.trouble(accountID: id) == nil)
+        }
     }
 
-    /// The key is still there and still opens the backup, or the app would stop backing up.
     @Test(arguments: sets.filter { $0.hasSuffix("/long-log") }) func theBackupStillOpens(in set: String) async throws {
-        let phone = try Phone(Self.saved.appendingPathComponent(set)), model = await phone.open()
-        await phone.fake.setOffline(false)
-        await model.syncLog()
-        #expect(model.backup.status == .saved)
-        let id = try #require(phone.there.account)
-        #expect(model.backup.trouble(accountID: id) == nil)
+        try await Phone(Self.saved.appendingPathComponent(set)).opensTheBackup()
     }
 
     /// The server hears of one deleted and one moved with no signal.

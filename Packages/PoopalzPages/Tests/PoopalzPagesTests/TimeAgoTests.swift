@@ -30,17 +30,19 @@ import Testing
             var wrong: [String] = []
             for age in ages {
                 let now = then.addingTimeInterval(age)
-                let ours = timeAgo(then, now: now, calendar: calendar), apples = iPhones(then, now: now, calendar: calendar)
-                if ours != apples { wrong.append("\(age / hour) hours: \(ours), not \(apples)") }
+                for isBrief in [false, true] {
+                    let ours = timeAgo(then, now: now, calendar: calendar, isBrief: isBrief), apples = iPhones(then, now: now, calendar: calendar, isBrief: isBrief)
+                    if ours != apples { wrong.append("\(age / hour) hours: \(ours), not \(apples)") }
+                }
             }
             #expect(wrong.isEmpty, "\(start): \(wrong.count) differ, such as \(wrong.prefix(5))")
         }
     }
 
-    private func iPhones(_ date: Date, now: Date, calendar: Calendar) -> String {
+    private func iPhones(_ date: Date, now: Date, calendar: Calendar, isBrief: Bool = false) -> String {
         let minutes = ((now.timeIntervalSince(date) + 0.5) / 60).rounded(.down)
         guard minutes >= 1 else { return "just now" }
-        let style = Date.AnchoredRelativeFormatStyle(anchor: date, presentation: .named, unitsStyle: .wide, locale: Locale(identifier: "en_US"), calendar: calendar)
+        let style = Date.AnchoredRelativeFormatStyle(anchor: date, presentation: .named, unitsStyle: isBrief ? .narrow : .wide, locale: Locale(identifier: "en_US"), calendar: calendar)
         return style.format(date.addingTimeInterval(minutes * 60))
     }
 

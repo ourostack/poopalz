@@ -3,7 +3,7 @@ import OuroApp
 import OuroHX
 import SwiftUI
 
-/// `App.Wheel` in pages/parts/parts.json, as Poopalz/Features/Wheel/PooWheel.swift turns and draws it.
+/// `App.Wheel` in pages/parts/App.Wheel.json, as Poopalz/Features/Wheel/PooWheel.swift turns and draws it.
 struct WheelPart: View {
     /// The parts only Poopalz has, which the host checks each page against.
     static let rules: OuroScreenCatalog = {
@@ -24,6 +24,9 @@ struct WheelPart: View {
     /// What the app has been told and hasn't said back.
     @State private var told: [String] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @State private var isShown = false
+    private let poo = OnStage.shared
 
     /// What today's wheel grows its words by, for the size of text somebody chose. Any bigger and they spill out of the disc.
     @ScaledMetric(relativeTo: .title3) private var textSize = 1.0
@@ -47,13 +50,47 @@ struct WheelPart: View {
     private var options: [String] { list("options") }
     /// What the middle says until one is picked. While it's there, the middle does nothing.
     private var prompt: String? { part.node.props["prompt"]?.string }
+    /// Whose poo is in the middle, if anybody's.
+    private var owner: String? { part.node.props["poo"]?.string }
+    /// What they're doing on the page, which he sees.
+    private var around: String? { part.node.props["around"]?.string }
     private var segment: Double { 360 / Double(max(1, options.count)) }
-    private var top: Int {
+    private var top: Int { top(at: rotation) }
+
+    private func top(at rotation: Double) -> Int {
         let count = max(1, options.count)
         return ((Int((-rotation / segment).rounded()) % count) + count) % count
     }
 
+    /// He only gets on with it while somebody can see him.
+    private var isWatched: Bool { isShown && phase == .active }
+
+    private func watch() {
+        guard let owner else { return }
+        if isWatched {
+            poo.show(owner, kind: picked, isAlone: part.node.props["alone"] == .bool(true), isStill: reduceMotion, around: around)
+        } else {
+            poo.leave()
+        }
+    }
+
     var body: some View {
+        VStack(spacing: 0) {
+            if owner != nil { PooBubble(stage: poo) }
+            wheel
+        }
+        .onChange(of: isWatched) { watch() }
+        .onChange(of: reduceMotion) { watch() }
+        .onChange(of: around) { watch() }
+        // At first too, in case the page before this one went before it heard.
+        .onChange(of: poo.keeps, initial: true) { if owner != nil, let keeps = poo.keeps { part.emit("remember", ["what": .string(keeps)]) } }
+        .onDisappear {
+            isShown = false
+            if owner != nil { poo.leave() }
+        }
+    }
+
+    private var wheel: some View {
         GeometryReader { room in
             let side = min(room.size.width, room.size.height), unit = side / 400
             ZStack {
@@ -73,8 +110,8 @@ struct WheelPart: View {
                     .accessibilityHint("Swipe up or down, or turn the wheel or tap a kind")
                     .accessibilityAdjustableAction { direction in
                         switch direction {
-                        case .increment: settle(to: rotation - segment, means: true)
-                        case .decrement: settle(to: rotation + segment, means: true)
+                        case .increment: poo.touch(); settle(to: rotation - segment, means: true)
+                        case .decrement: poo.touch(); settle(to: rotation + segment, means: true)
                         @unknown default: break
                         }
                     }
@@ -82,7 +119,9 @@ struct WheelPart: View {
                     .accessibilityActions {
                         if prompt != nil { Button("Pick \(list("names")[top])") { settle(to: rotation, means: true) } }
                     }
+                if owner != nil { PooWindow(stage: poo, unit: unit) }
                 button(unit)
+                    .offset(y: owner == nil ? 0 : 123 * unit - Self.pillHeight(unit) / 2)
             }
             .frame(width: side, height: side)
             .coordinateSpace(.named(Self.space))
@@ -93,6 +132,7 @@ struct WheelPart: View {
         .onAppear {
             picked = words("chosen")
             rotation = -Double(options.firstIndex(of: picked) ?? 0) * segment
+            isShown = true
         }
         .onChange(of: words("chosen")) { _, chosen in
             // An answer to an earlier turn doesn't turn it back.
@@ -141,32 +181,7 @@ struct WheelPart: View {
     private func button(_ unit: CGFloat) -> some View {
         let tag = list("tags")[top]
         return Button(action: send) {
-            VStack(spacing: 4 * unit) {
-                if prompt == nil { Text(list("marks")[top]).font(.system(size: 48 * unit)) }
-                Text(prompt ?? tag)
-                    .font(.system(size: 26 * grows * unit, weight: .semibold))
-                    .foregroundStyle(Self.brown)
-                if prompt == nil {
-                    Text(words("action"))
-                        .font(.system(size: 18 * grows * unit, weight: .heavy))
-                        .textCase(.uppercase)
-                        .kerning(1)
-                        .foregroundStyle(Self.brown)
-                        .padding(.horizontal, 16 * unit)
-                        .padding(.vertical, 5 * unit)
-                        .background(Self.cream, in: .capsule)
-                }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .padding(.horizontal, 19 * unit)
-            .frame(width: Self.middle * 2 * unit, height: Self.middle * 2 * unit)
-            .background {
-                Teardrop().fill(Self.teal)
-                    .overlay(Teardrop().stroke(Self.cream, lineWidth: 6 * unit))
-                    .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
-            }
-            .contentShape(.circle)
+            if owner == nil { disc(unit, tag) } else { pill(unit, tag) }
         }
         .buttonStyle(.ouroPress)
         .simultaneousGesture(
@@ -181,7 +196,56 @@ struct WheelPart: View {
                 .onEnded { _ in press?.ended = Date() }
         )
         .disabled(prompt != nil)
+        // A new button once there's a pick: one that was disabled can miss its first tap.
+        .id(prompt == nil)
         .accessibilityLabel(prompt ?? "\(words("action")), with \(tag)")
+    }
+
+    private func disc(_ unit: CGFloat, _ tag: String) -> some View {
+        VStack(spacing: 4 * unit) {
+            if prompt == nil { Text(list("marks")[top]).font(.system(size: 48 * unit)) }
+            Text(prompt ?? tag)
+                .font(.system(size: 26 * grows * unit, weight: .semibold))
+                .foregroundStyle(Self.brown)
+            if prompt == nil {
+                Text(words("action"))
+                    .font(.system(size: 18 * grows * unit, weight: .heavy))
+                    .textCase(.uppercase)
+                    .kerning(1)
+                    .foregroundStyle(Self.brown)
+                    .padding(.horizontal, 16 * unit)
+                    .padding(.vertical, 5 * unit)
+                    .background(Self.cream, in: .capsule)
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
+        .padding(.horizontal, 19 * unit)
+        .frame(width: Self.middle * 2 * unit, height: Self.middle * 2 * unit)
+        .background {
+            Teardrop().fill(Self.teal)
+                .overlay(Teardrop().stroke(Self.cream, lineWidth: 6 * unit))
+                .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+        }
+        .contentShape(.circle)
+    }
+
+    private static func pillHeight(_ unit: CGFloat) -> CGFloat { min(50, max(44, 57 * unit)) }
+
+    /// Across the bottom of his window, so the rest of it is his to be poked in.
+    private func pill(_ unit: CGFloat, _ tag: String) -> some View {
+        VStack(spacing: 0) {
+            Text(words("action")).font(.system(size: min(17, max(14, 21 * unit)), weight: .heavy))
+            Text(tag).font(.system(size: min(13, max(11, 16 * unit)), weight: .bold))
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
+        .foregroundStyle(Palette.dynamic(light: 0xFCF5EB, dark: 0x1E140E))
+        .padding(.horizontal, 12 * unit)
+        .frame(width: 168 * unit, height: Self.pillHeight(unit))
+        .background(Palette.accent, in: .capsule)
+        .shadow(color: .black.opacity(0.25), radius: 3, y: 3)
+        .contentShape(.capsule)
     }
 
     /// There's no untelling them, so a finger that slid across it doesn't count, and a press that began while it was going round only stopped it.
@@ -201,11 +265,15 @@ struct WheelPart: View {
             .onChanged { value in
                 halt()
                 let angle = Self.angle(of: value.location, around: centre)
-                guard var held else { return held = Held(angle: angle, at: value.time) }
+                guard var held else {
+                    poo.touch()
+                    return held = Held(angle: angle, at: value.time)
+                }
                 let moved = Self.short(angle - held.angle), time = max(value.time.timeIntervalSince(held.at), 1.0 / 240), kept = pow(0.6, time * 60)
                 rotation += moved
                 held = Held(angle: angle, speed: held.speed * kept + moved / time * (1 - kept), at: value.time, moved: max(held.moved, hypot(value.translation.width, value.translation.height)))
                 self.held = held
+                poo.turn(options[top(at: rotation)], by: moved, speed: held.speed)
             }
             .onEnded { value in
                 guard let held else { return }
@@ -232,7 +300,9 @@ struct WheelPart: View {
         coasting = Task {
             while !Task.isCancelled {
                 let time = min(lasts, Date().timeIntervalSince(began))
-                rotation = from + speed * (pow(0.18, time) - 1) / log(0.18)
+                let to = from + speed * (pow(0.18, time) - 1) / log(0.18)
+                poo.turn(options[top(at: to)], by: to - rotation, speed: speed * pow(0.18, time))
+                rotation = to
                 if time == lasts { return settle(to: rotation, means: true) }
                 try? await Task.sleep(for: .milliseconds(8))
             }
@@ -251,6 +321,7 @@ struct WheelPart: View {
             rotation = (target / segment).rounded() * segment
         }
         let option = options[top]
+        poo.settle(option)
         if tells, option != picked { told.append(option) }
         if tells, option != picked || means && prompt != nil { part.emit("pick", ["option": .string(option)]) }
         picked = option
@@ -293,7 +364,7 @@ private struct Teardrop: Shape {
     }
 }
 
-private extension Color {
+extension Color {
     /// Such as "#4eac63".
     init(hex: String) {
         let color = UInt32(hex.dropFirst(), radix: 16) ?? 0

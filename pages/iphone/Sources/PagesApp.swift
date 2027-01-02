@@ -2,18 +2,39 @@ import OuroA2UI
 import OuroApp
 import OuroHX
 import PoopalzPages
+import Security
 import SwiftUI
 
 @main struct PagesApp: App {
     private static let host = makeHost()
 
-    init() { Pooping.opens { Self.host.open($0) } }
+    init() {
+        for job in ownJobs.values { job.started { Self.host.open($0) } }
+    }
 
     private static func makeHost() -> OuroAppHost {
-        let store = OuroAppStore(folder: .applicationSupportDirectory.appending(path: "Pages"), keychainService: "com.poopalz.pages")
+        let folder = URL.applicationSupportDirectory.appending(path: "Pages"), keychain = "com.poopalz.pages"
+        #if DEBUG
+        forget(folder, keychain)
+        #endif
+        let store = OuroAppStore(folder: folder, keychainService: keychain)
         let brain = SwiftBrain()
-        return OuroAppHost(store: store, jobs: Pooping.jobs, rules: WheelPart.rules, report: { print("PAGES problem \($0)") }) { await brain.reply(to: $0) }
+        var jobs = OuroAppJobs()
+        for (kind, job) in ownJobs { jobs.kind(kind, limit: job.limit) { try await job.answer($0) } }
+        return OuroAppHost(store: store, jobs: jobs, rules: WheelPart.rules, report: { print("PAGES problem \($0)") }) { await brain.reply(to: $0) }
     }
+
+    #if DEBUG
+    /// Starts as if just installed when a test opens it for the first time (Tests/Fresh.swift). A real install takes half a minute.
+    private static func forget(_ folder: URL, _ keychain: String) {
+        let settings = UserDefaults.standard
+        guard let test = ProcessInfo.processInfo.environment["FRESH"], settings.string(forKey: "Fresh") != test else { return }
+        if let app = Bundle.main.bundleIdentifier { settings.removePersistentDomain(forName: app) }
+        try? FileManager.default.removeItem(at: folder)
+        SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: keychain] as CFDictionary)
+        settings.set(test, forKey: "Fresh")
+    }
+    #endif
 
     var body: some Scene {
         WindowGroup {
@@ -33,8 +54,9 @@ private struct Page: View {
 
     var body: some View {
         ScrollView {
-            OuroAppParts(screen, components: ["App.Throwing": OuroScreenComponent { ThrowingPart(part: $0) }, "App.Wheel": OuroScreenComponent { WheelPart(part: $0) }]).padding(16)
+            OuroAppParts(screen, components: ownParts).padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(colors.background.ignoresSafeArea())
     }
 }

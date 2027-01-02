@@ -13,11 +13,14 @@ struct Loo: Page {
     /// Whose loo it is, when it isn't yours.
     private let host: String?
     private let you: Int
+    /// For your initials, if the page that opened this knows it.
+    private let name: String?
     /// This time in the loo, so what's been thrown stays for as long as it lasts.
     private let room: String
     private var people: [PlayPerson]
-    /// How many pals you tell.
+    /// How many pals you tell, or `everyone` while the page doesn't know how many that is.
     private let pals: Int
+    static let everyone = -1
     /// How yours went: what your pals were told.
     private var told: String?
     /// Yours was brewing first.
@@ -33,9 +36,11 @@ struct Loo: Page {
     private var next: Go?
 
     /// `pal` is whose loo you came in to. Without one it's yours, and `kind` is what you dropped. `people` are the others in
-    /// it, as the server sends them, and `pals` is how many you tell. With nothing given at all, it's yours with made-up pals.
+    /// it, as the server sends them, `pals` is how many you tell, and `name` is yours. With nothing given at all, it's yours
+    /// with made-up pals, and `/loo?people=12` makes that many.
     init(given: Value, now: Date) {
         host = given["pal"]?.text
+        name = given == .nothing ? "Sam" : given["name"]?.text
         pals = given["pals"]?.number.flatMap { Int(exactly: $0) } ?? (given == .nothing ? 2 : 0)
         let others = given == .nothing ? Self.madeUp : given["people"].flatMap { try? JSONDecoder().decode([PlayPerson].self, from: JSONEncoder().encode($0)) } ?? []
         let seat = (0...).first { free in !others.contains { $0.seat == free } } ?? 0
@@ -49,21 +54,27 @@ struct Loo: Page {
         PlayPerson(seat: 3, hue: 3, asleep: true, name: "Priya"), PlayPerson(seat: 4, hue: 4, poo: true, pal: "Maya"),
     ]
 
+    /// You and the four above, then people you don't know.
+    private mutating func makeUp(_ count: Int, now: Date) {
+        people = people.filter { $0.seat == you } + Self.madeUp + (5..<max(5, count)).map { PlayPerson(seat: $0, hue: $0 % 8, poo: $0 % 3 != 2, pal: $0 % 2 == 1 ? "Felix" : nil) }
+        if let kind = me?.kind { drop(kind, now: now) }
+    }
+
     /// One from a newer app is a 💩 here, as it is in a feed.
     private static func kind(_ value: Value) -> PooType { value["kind"]?.text.flatMap(PooType.init(rawValue:)) ?? .goodOl }
 
     func page(now: Date) -> Node {
         let headline = showing(at: now), message = message(at: now)
-        var said = [Node("Heading", "loo-title", ["text": .text(headline?.words ?? title), "level": 1])]
+        var said = [Node("Heading", "loo-title", ["text": .text(headline?.words ?? title), "level": 2])]
         if !message.isEmpty { said.append(Node("Text", "loo-message", ["text": .text(message)])) }
         // That can be a pal who didn't tell you about their poo, so it never says they're new, a stranger, or can't see you.
         if ending == nil, others.contains(where: { $0.name == nil }) {
             said.append(Node("Text", "loo-hidden", ["text": "Some names are hidden. Only your pals see your name.", "tone": "muted"]))
         }
-        let whose = Node("Text", "loo-whose", ["text": .text(host.map { "\($0)'s loo" } ?? "Your loo"), "tone": "muted"])
+        let whose = Node("Heading", "loo-whose", ["text": .text(host.map { "\($0)'s loo" } ?? "Your loo"), "level": 1])
         return Node("Stack", "loo", ["gap": "large"], [
             whose,
-            Node("Stack", "loo-here", ["direction": "horizontal", "gap": "small"], faces),
+            faces,
             Node("Stack", "loo-said", ["gap": "small"], said),
             throwing,
             Node("Stack", "loo-buttons", ["gap": "small"], buttons.map { $0.node(isOff: ending != nil) }),
@@ -80,6 +91,7 @@ struct Loo: Page {
     mutating func hear(_ event: Event, now: Date) -> Job? {
         let before = buttons
         switch (event.name, Button(rawValue: event.id)) {
+        case ("shown", _): if ending == nil, let count = event.value["people"]?.text.flatMap(Int.init), count <= 99 { makeUp(count, now: now) }
         // It may have turned into this one under your finger.
         case ("press", let button?) where ending == nil && before.contains(button) && now.timeIntervalSince(turned) > 1: press(button, now: now)
         case ("returned", _) where event.id == "metoo":
@@ -125,7 +137,7 @@ struct Loo: Page {
         guard let place = people.firstIndex(where: { $0.seat == you }) else { return }
         landed = isBrewing
         (people[place].kind, people[place].poo) = (kind, kind != .warning)
-        told = landed && pals > 0 ? "Your pals can see how it ended." : Self.sent(to: pals)
+        told = landed && pals != 0 ? "Your pals can see how it ended." : Self.sent(to: pals)
         say = landed ? told : "Dropped. \(told ?? "")"
         let pooping = people.filter { $0.poo && !$0.asleep }.sorted { $0.seat < $1.seat }
         // With one brewing you hear of others who are already at it, but at a pal's you saw them before.
@@ -144,14 +156,20 @@ struct Loo: Page {
     private var isPooping: Bool { me?.kind != nil }
     private var isBrewing: Bool { me.map(PlayWords.isBrewing) ?? false }
 
-    /// You first. With a crowd, the rest are a number.
-    private var faces: [Node] {
-        let all = PlayWords.inOrder(people, you: you), most = 8
-        let shown = all.count > most ? Array(all.prefix(most - 1)) : all
-        let each = shown.map { one in
-            Node("Badge", "loo-face-\(one.seat)", ["text": .text("\(PlayWords.emoji(one)) \(one.seat == you ? "You" : PlayWords.name(one))\(one.asleep ? " 💤" : "")")])
-        }
-        return each + (shown.count < all.count ? [Node("Badge", "loo-more", ["text": "+\(all.count - shown.count)"])] : [])
+    /// You first. Each platform shows as many as fit, and the rest as a number.
+    private var faces: Node {
+        let all = PlayWords.inOrder(people, you: you)
+        return Node("App.Faces", "loo-here", [
+            "label": .text(PlayWords.row(all, you: you)), "seats": .list(all.map { "\($0.seat)" }), "names": .list(all.map { $0.seat == you ? "You" : PlayWords.name($0) }),
+            "initials": .list(all.map { Self.initials($0.seat == you ? name : $0.name) }), "hues": .list(all.map { "\($0.hue % 8 + 1)" }), "marks": .list(all.map(PlayWords.emoji)),
+            "asleep": .list(all.filter(\.asleep).map { "\($0.seat)" }),
+        ])
+    }
+
+    /// The first letters of the first word and the last, as `OuroAvatarMetrics.initials` has them in today's app.
+    private static func initials(_ name: String?) -> String {
+        let words = (name ?? "").split(whereSeparator: \.isWhitespace)
+        return (words.prefix(1) + words.dropFirst().suffix(1)).compactMap(\.first).map { $0.uppercased() }.joined()
     }
 
     /// What you throw is often your own kind, or whoever's loo it is until you have one.
@@ -194,6 +212,7 @@ struct Loo: Page {
 
     private static func sent(to pals: Int) -> String {
         switch pals {
+        case everyone: "Sent to your pals."
         case 0: "Logged and posted to your feed. Invite pals to share the joy."
         case 1: "Sent to 1 pal."
         default: "Sent to \(pals) pals."

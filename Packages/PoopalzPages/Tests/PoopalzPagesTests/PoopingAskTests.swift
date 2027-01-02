@@ -83,7 +83,7 @@ import Testing
         #expect(titles(page) == ["pooping?", "Only on iPhone"])
         #expect(buttons(page) == ["Back"] && page.takeGo() == nil)
         _ = first.answer(other?.id ?? "", .failed("unsupported"), now: now)
-        #expect(first.takeGo() == .back())
+        #expect(first.takeGo() == .to("drop"))
     }
 
     @Test func firstRunGoesFromPingsToItRunning() {
@@ -93,7 +93,9 @@ import Testing
         #expect(buttons(page) == ["Turn on pings", "Not now"])
         answer(&page, .shows, job: press(&page, "pooping-pings"))
         #expect(titles(page) == ["One last thing: “pooping?”", "Set it up"])
-        #expect(does(press(&page, "pooping-add")) == "add")
+        let save = press(&page, "pooping-add")
+        #expect(saves(save) == "beenToShortcuts")
+        #expect(does(page.answer(save?.id ?? "", .failed("refused"), now: now)) == "add")
         #expect(titles(page)[0] == "One last thing: “pooping?”")
         answer(&page, .shows, job: shown(&page))
         #expect(titles(page) == ["Now let it run", "See it work", "Didn’t get that far?"])
@@ -102,20 +104,70 @@ import Testing
         #expect(buttons(page) == ["Open Shortcuts", "It’s on, let’s go"])
         #expect(page.takeGo() == nil)
         _ = press(&page, "pooping-done")
-        #expect(page.takeGo() == .back())
+        #expect(page.takeGo() == .to("drop"))
     }
 
     @Test(arguments: [(PingsDropDown.off, true), (.noBanners, true), (.inSummary, true), (.shows, false), (.neverAsked, false)])
     func firstRunOffersItOnlyWhereItCanWork(dropDown: PingsDropDown, readyMade: Bool) {
         var page = opened(firstRun: true)
         answer(&page, dropDown, readyMade: readyMade)
-        #expect(page.takeGo() == .back())
+        #expect(page.takeGo() == .to("drop"))
     }
 
-    @Test func firstRunTakesUpWhereItWas() {
-        var page = PoopingAsk(given: .fields(["firstRun": .flag(true), "beenToShortcuts": .flag(true)]), now: now)
-        answer(&page, .shows, job: shown(&page))
-        #expect(titles(page)[0] == "Now let it run")
+    /// Before the phone has said how pings are, which can take a while.
+    @Test(arguments: [("new", "One last thing: “pooping?”"), ("pings", "First, turn on pings"), ("add", "Set it up"), ("beenToShortcuts", "Now let it run"),
+                      ("worked", "It runs! Is Automation on?")])
+    func firstRunTakesUpWhereItWas(offer: String, title: String) {
+        var page = PoopingAsk(given: .fields(["firstRun": .flag(true), "offer": .text(offer)]), now: now)
+        let look = shown(&page)
+        #expect(titles(page).contains(title))
+        _ = page.answer(look?.id ?? "", .failed("timed-out"), now: now)
+        #expect(titles(page).contains(title) && page.takeGo() == nil)
+    }
+
+    @Test(arguments: [("pings", "point"), ("add", "point"), ("beenToShortcuts", "cheer"), ("worked", "cheer")])
+    func firstRunsPalCheersOnceTheyveBeenToShortcuts(offer: String, pose: String) {
+        let page = PoopingAsk(given: .fields(["firstRun": .flag(true), "offer": .text(offer)]), now: now)
+        #expect(words(page, "pose") { $0 == "App.Pal" } == [pose])
+        #expect(words(opened(), "pose") { $0 == "App.Pal" }.isEmpty)
+    }
+
+    @Test func firstRunKeepsHowFarItIs() {
+        var page = opened(firstRun: true), settings = opened()
+        #expect(saves(answer(&page, .neverAsked)) == "pings")
+        #expect(saves(answer(&page, .neverAsked, job: shown(&page))) == nil)
+        #expect(saves(answer(&page, .shows, job: shown(&page))) == "add")
+        #expect(saves(answer(&page, .shows, job: shown(&page, ran: "yes"), showed: true)) == "worked")
+        #expect(saves(answer(&settings, .shows)) == nil)
+        #expect(does(press(&settings, "pooping-add")) == "add")
+    }
+
+    @Test func shortcutsThatDidntOpenLeavesItToAdd() {
+        var page = opened(firstRun: true)
+        answer(&page, .shows)
+        let add = page.answer(press(&page, "pooping-add")?.id ?? "", .value(.nothing, bytes: []), now: now)
+        #expect(saves(page.answer(add?.id ?? "", .failed("refused"), now: now)) == "add")
+        #expect(texts(page).contains("That didn’t open. Try again."))
+    }
+
+    /// iOS closed the app while they were in Shortcuts, and the link back opens it on this page alone.
+    @Test(arguments: [(true, "It runs! Is Automation on?"), (false, "pooping?")]) func aRunThatOpensTheAppGoesOnWithFirstRun(wasOpen: Bool, title: String) {
+        var page = PoopingAsk(given: .nothing, now: now)
+        let read = shown(&page, ran: "yes")
+        #expect(does(read) == nil)
+        let run = page.answer(read?.id ?? "", wasOpen ? .value(.text("beenToShortcuts"), bytes: []) : .failed("missing"), now: now)
+        #expect(does(run) == "ran")
+        answer(&page, .shows, job: run, showed: true)
+        #expect(titles(page)[0] == title)
+    }
+
+    @Test func aLinkOpensFirstRunsVersion() {
+        var page = PoopingAsk(given: .nothing, now: now)
+        let job = page.hear(Event(id: "pooping", name: "shown", value: .fields(["firstRun": .text("yes")])), now: now)
+        answer(&page, .shows, job: job)
+        #expect(titles(page) == ["One last thing: “pooping?”", "Set it up"])
+        answer(&page, .shows, job: shown(&page, ran: "yes"), showed: true)
+        #expect(titles(page)[0] == "It runs! Is Automation on?")
     }
 
     private func opened(firstRun: Bool = false) -> PoopingAsk {
@@ -137,6 +189,8 @@ import Testing
     }
 
     private func does(_ job: Job?) -> String? { if case .ask("App.Pooping", let input, _)? = job?.work { input["do"]?.text } else { nil } }
+
+    private func saves(_ job: Job?) -> String? { if case .ask("setting-write", let input, _)? = job?.work { input["value"]?.text } else { nil } }
 
     private func all(_ page: PoopingAsk) -> [Node] {
         func flat(_ node: Node) -> [Node] { [node] + node.children.flatMap(flat) }

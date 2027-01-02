@@ -1,34 +1,53 @@
-import { StrictMode, useEffect, useState, useSyncExternalStore } from "react";
+import { StrictMode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { OuroScreen, type OuroScreenProps } from "@/components/ouro/ouro-screen/ouro-screen";
 import { PageSection, PageShell } from "@/components/ouro/page-shell/page-shell";
 import { screenCatalog, type ComposedNode } from "@/lib/ouro/a2ui-core";
 import { openBrain, type Brain } from "./brain";
-import { PlayContext, Throwing } from "./throwing";
-import { Wheel } from "./wheel";
+import { DrawContext } from "./draw";
+import { components } from "./lists";
 import parts from "../../../pages/parts/parts.json";
 import "./index.css";
 
 const catalog = screenCatalog(parts as unknown as Parameters<typeof screenCatalog>[0]);
-const components = { "App.Throwing": Throwing, "App.Wheel": Wheel };
 
 function Screen(props: Pick<OuroScreenProps, "tree" | "onEvent">) {
+  const screen = <OuroScreen catalog={catalog} components={components} onProblems={(problems) => console.error("problems", JSON.stringify(problems))} {...props} />;
+  // It fills the window and has a bar and a main of its own.
+  const isWhole = props.tree.component === "Screen.Page";
+  const was = useRef(isWhole);
+  useEffect(() => {
+    if (was.current === isWhole) return;
+    was.current = isWhole;
+    // With or without the shell it's a new screen, and the button that was pressed went with the old one.
+    if (document.activeElement !== document.body) return;
+    const root = document.querySelector<HTMLElement>('[data-slot="ouro-screen"]');
+    if (root) (root.tabIndex = -1, root.focus({ preventScroll: true }));
+  }, [isWhole]);
+  if (isWhole) return screen;
   return (
     <PageShell>
       <main>
         <PageSection>
-          <OuroScreen catalog={catalog} components={components} onProblems={(problems) => console.error("problems", JSON.stringify(problems))} {...props} />
+          {screen}
         </PageSection>
       </main>
     </PageShell>
   );
 }
 
+/** A row's button doesn't say its id (ourostack/ouro-ui#8067), so this finds it by its place among the rows. */
+function row(tree: ComposedNode, id: string) {
+  const rows = (node: ComposedNode): string[] => [...(node.component === "Screen.Item" && node.props.pressable === true ? [node.id] : []), ...node.children.flatMap(rows)];
+  const place = rows(tree).indexOf(id);
+  return place < 0 ? undefined : document.querySelectorAll<HTMLElement>('[data-slot="item-select"]')[place];
+}
+
 function Pages({ brain }: { brain: Brain }) {
   const page = useSyncExternalStore(brain.onPage, brain.page);
   useEffect(() => {
     if (!page.focus) return;
-    const part = document.querySelector<HTMLElement>(`[data-ouro-screen-node="${page.focus}"]`);
+    const part = document.querySelector<HTMLElement>(`[data-ouro-screen-node="${page.focus}"]`) ?? row(page.tree, page.focus);
     // A code is six boxes, and typing starts in the one Tab would reach.
     (part?.querySelector<HTMLElement>('[tabindex="0"]') ?? part)?.focus();
   }, [page]);
@@ -39,10 +58,10 @@ function Pages({ brain }: { brain: Brain }) {
     if (say) setSaid((was) => (was === say ? `${say}\u00a0` : say));
   }, [page]);
   return (
-    <PlayContext value={brain.play}>
+    <DrawContext value={brain.draw}>
       <Screen tree={page.tree} onEvent={({ id, event, value }) => brain.tell({ type: "event", id, event, value }).tree} />
       <p role="status" className="sr-only">{said}</p>
-    </PlayContext>
+    </DrawContext>
   );
 }
 

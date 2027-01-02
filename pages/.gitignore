@@ -6,4 +6,8 @@ iphone/Pages.xcodeproj/
 iphone/Pages.plist
 iphone/build/
 iphone/Sources/Look.swift
+parts/parts.json
+android/app/src/main/kotlin/com/poopalz/pages/Lists.kt
+iphone/Sources/Lists.swift
+iphone/needs.json
 !saved/**/pictures/

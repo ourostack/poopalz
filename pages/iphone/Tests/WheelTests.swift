@@ -1,15 +1,23 @@
 import XCTest
 
 @MainActor final class WheelTests: XCTestCase {
-    private let app = XCUIApplication()
+    private let app = XCUIApplication.fresh()
     private let look = ProcessInfo.processInfo.environment["LOOK"] ?? "light"
 
-    func testDroppingOne() {
+    func testDroppingOne() throws {
+        try XCTSkipIf(look == "still-light")
         continueAfterFailure = false
-        app.launch()
         app.open(URL(string: "poopalz-pages://open/drop")!)
         see(app.staticTexts["To all 2 pals"])
         picture(look)
+        // He wakes, moves and says things, and is still there after a poke and a pull.
+        let poo = app.descendants(matching: .any)["poo"].firstMatch
+        see(poo)
+        let him = poo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        him.tap()
+        picture("\(look)-poked")
+        him.press(forDuration: 0.05, thenDragTo: poo.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        see(poo)
         let wheel = app.descendants(matching: .any)["Poo wheel"].firstMatch
         see(wheel)
         // A place on the ring, in slices from the top.
@@ -33,13 +41,59 @@ import XCTest
         see(app.staticTexts["“Bada-Bing, Bada-Boom, Sam has cleared the room 😷💩”"])
         press("🎲 Another line")
         see(app.staticTexts["“🕯️ Sam needs a candle. Maybe two.\u{00A0}😷”"])
+        for (one, other) in [(app.staticTexts["To all 2 pals"], app.buttons["Pick who gets it"]), (app.buttons["🎲 Another line"], app.buttons["Write your own"])] {
+            see(other)
+            XCTAssertEqual(one.frame.midY, other.frame.midY, accuracy: 4, "not side by side: \(one) and \(other)")
+        }
         press("Pick who gets it")
         press("Maya")
         see(app.staticTexts["To Maya"])
         picture("\(look)-picking")
         press("Done")
         press("Send, with #stanky")
-        see(app.buttons["Flush 🚽"])
+        press("Flush 🚽")
+        see(app.staticTexts["Want to know when your pals poo?"])
+        see(app.staticTexts["Quick question, just down there. No ads. Ever."])
+        down()
+        picture("\(look)-pings")
+        press("Yes, ping me")
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        see(allow)
+        allow.tap()
+        see(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'How was the one'")).firstMatch)
+        // Opened again by a link that names a kind, it still knows the last line sent.
+        Thread.sleep(forTimeInterval: 1)
+        app.terminate()
+        app.open(URL(string: "poopalz-pages://open/drop?kind=stanky&idea=yours")!)
+        see(app.buttons["Send, with #stanky"])
+        see(app.staticTexts["“🦨 A skunk just complimented Sam.\u{00A0}😷”"])
+        see(app.staticTexts["Your idea: a poo with a little hat"])
+        down()
+        picture("\(look)-idea")
+    }
+
+    /// A pal who has just been drops in, and he tells you.
+    func testAVisit() throws {
+        try XCTSkipIf(look == "still-light")
+        app.open(URL(string: "poopalz-pages://open/drop?visit=yes")!)
+        see(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Your poo, with Felix’s #stanky, from '")).firstMatch)
+        Thread.sleep(forTimeInterval: 1)
+        picture("\(look)-visit")
+    }
+
+    /// Down the page's edge, because a finger on the wheel turns it.
+    private func down() {
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.7))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.2)))
+    }
+
+    func testStandingStill() throws {
+        try XCTSkipUnless(look == "still-light", "press.sh turns on Reduce Motion for this one")
+        app.launch()
+        app.open(URL(string: "poopalz-pages://open/drop")!)
+        see(app.staticTexts["To all 2 pals"])
+        see(app.descendants(matching: .any)["poo"].firstMatch)
+        picture(look)
     }
 
     private func see(_ element: XCUIElement) {

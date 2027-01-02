@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>poopalz.account</key>
+	<data>
+	eyJoYW5kbGUiOiJzYW1fc2l0cyIsImlkIjoic2FtLW1hZGUtdXAiLCJpbnZpdGVDb2Rl
+	Ijoic2FtMTIzNDUiLCJuYW1lIjoiU2FtIiwic2lnbklucyI6WyJhcHBsZSJdfQ==
+	</data>
+	<key>poopalz.lastHere</key>
+	<string>sam-made-up</string>
+	<key>poopalz.logOwner</key>
+	<string>robin-made-up</string>
+	<key>poopalz.name</key>
+	<string>Sam</string>
+	<key>poopalz.onboarded</key>
+	<true/>
+	<key>poopalz.pals</key>
+	<data>
+	W3siYmVzdCI6MTIsImhhbmRsZSI6ImZlbGl4Zmx1c2hlcyIsImlkIjoicGFsLWZlbGl4
+	IiwibmFtZSI6IkZlbGl4Iiwic3RyZWFrIjo2fSx7ImJlc3QiOjUsImhhbmRsZSI6Im1h
+	eWFkYXlzIiwiaWQiOiJwYWwtbWF5YSIsIm5hbWUiOiJNYXlhIiwic3RyZWFrIjowfSx7
+	ImhhbmRsZSI6InRoZW90IiwiaWQiOiJwYWwtdGhlbyIsIm5hbWUiOiJUaGVvIiwic3Ry
+	ZWFrIjowfV0=
+	</data>
+</dict>
+</plist>

@@ -108,6 +108,10 @@ show("\"How'd it go?\", once it was open", pick({ details_saved: "answered", det
 show("Badges", pick({ badge_earned: "earned", badge_tapped: "tapped, to see what it's for" }));
 show("Your year, or month", pick({ saw_review: "opened" }));
 show("What failed?", pick({ never_connected: "gave up without a line", never_got_back: "lost it, and gave up", loo_full: "loo was full" }));
+const ended = { worked: "worked", failed: "failed", cancelled: "stopped" };
+const took = { under_300ms: "under 0.3 s", under_1s: "under 1 s", under_3s: "under 3 s", under_10s: "under 10 s", longer: "longer" };
+show("Did logging a poo work, and how long did it take?", pick(Object.fromEntries(Object.entries(ended).flatMap(([how, words]) =>
+  Object.entries(took).map(([time, long]) => [`did.drop-log.${how}.${time}`, `${words}, ${long}`])))).filter(([, one]) => one));
 show("Is it growing?", pick({
   email_code_sent: "codes emailed", email_code_used: "and used", phone_code_sent: "codes texted", phone_code_used: "and used", signup_done: "signed up", invite_sent: "invites sent", invite_accepted: "invites accepted",
 }));

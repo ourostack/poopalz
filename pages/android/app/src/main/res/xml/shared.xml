@@ -1,0 +1,5 @@
+<!-- What another app may open when somebody shares it: pictures, and the log's exports. -->
+<paths>
+    <cache-path name="shared" path="shared/" />
+    <cache-path name="export" path="export/" />
+</paths>

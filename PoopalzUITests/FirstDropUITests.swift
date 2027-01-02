@@ -16,8 +16,7 @@ final class FirstDropUITests: XCTestCase {
     }
 
     /// Taps the copy of something that can be touched. On a slow runner Apple's contact picker can be in the tree twice,
-    /// with the copy behind listed first, and `firstMatch` takes that one (run 51203280170). A tab can be there twice too
-    /// (run 52695016385).
+    /// with the copy behind listed first, and `firstMatch` takes that one (run 51203280170).
     private func tapInFront(_ query: XCUIElementQuery, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
         let copies = query.matching(NSPredicate(format: "label == %@", label))
         let end = Date(timeIntervalSinceNow: patience)
@@ -26,18 +25,6 @@ final class FirstDropUITests: XCTestCase {
             usleep(250_000)
         } while Date() < end
         XCTFail("no \"\(label)\" that can be tapped (\(copies.count) in the tree)", file: file, line: line)
-    }
-
-    /// Opens a tab and waits until it's selected. A test of one tab's screen launches on it instead (`-PoopalzTab`).
-    private func openTab(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        tapInFront(app.tabBars.buttons, name, file: file, line: line)
-        let tabs = app.tabBars.buttons.matching(NSPredicate(format: "label == %@", name))
-        let end = Date(timeIntervalSinceNow: patience)
-        repeat {
-            if tabs.allElementsBoundByIndex.contains(where: { $0.exists && $0.isSelected }) { return }
-            usleep(250_000)
-        } while Date() < end
-        XCTFail("the \(name) tab didn't open", file: file, line: line)
     }
 
     /// iOS can suspend it before anything here sees it running in the background.
@@ -292,7 +279,7 @@ final class FirstDropUITests: XCTestCase {
         proof("onboarding-duo-joined")
         app.buttons["onboarding.skipNotify"].tap()
         XCTAssertTrue(app.buttons["wheel.drop"].waitForExistence(timeout: patience))
-        app.tabBars.buttons["Feed"].tap()
+        openTab("Feed", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["feed.joined"].firstMatch.waitForExistence(timeout: patience))
         proof("feed-joined")
     }
@@ -526,7 +513,11 @@ final class FirstDropUITests: XCTestCase {
             for _ in 0..<4 where !app.buttons[id].isHittable { app.swipeUp() }
             XCTAssertTrue(app.buttons[id].isHittable, id)
         }
+        let counting = app.switches["me.telemetry"].firstMatch
+        for _ in 0..<4 where !counting.isHittable { app.swipeUp() }
+        XCTAssertTrue(counting.isHittable, "the switch is at the end")
         proof("settings-end")
+        for _ in 0..<4 where !app.buttons["me.deleteAccount"].isHittable { app.swipeDown() }
         app.buttons["me.deleteAccount"].tap()
         XCTAssertTrue(app.staticTexts["Delete your account?"].waitForExistence(timeout: patience))
     }
@@ -1551,7 +1542,7 @@ final class FirstDropUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bowl.shown"].waitForExistence(timeout: patience))
         app.buttons["details.done"].tap()
         XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
-        app.tabBars.buttons["Feed"].tap()
+        openTab("Feed", in: app)
         let his = app.descendants(matching: .any)["feed.shown"]
         XCTAssertTrue(his.waitForExistence(timeout: patience))
         XCTAssertTrue(his.label.contains("Type 6"))
@@ -1671,7 +1662,7 @@ final class FirstDropUITests: XCTestCase {
         app.buttons["details.done"].tap()
         XCTAssertTrue(app.buttons["details.done"].waitForNonExistence(timeout: patience))
         XCTAssertTrue(app.buttons["wheel.howWasIt"].waitForNonExistence(timeout: patience), "closed empty, so it isn't asked again")
-        app.tabBars.buttons["Me"].tap()
+        openTab("Me", in: app)
         let badge = app.descendants(matching: .any)["badge.poocasso"].firstMatch
         for _ in 0..<6 where !badge.isHittable { app.swipeUp() }
         XCTAssertEqual(badge.label, "Poocasso, You drew something while you went.")

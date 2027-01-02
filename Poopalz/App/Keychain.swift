@@ -4,7 +4,9 @@ import PoopalzCore
 
 /// The API token in the Keychain, on this device only, readable after first unlock (so a push can refresh the feed).
 struct KeychainTokenStore: TokenStore {
-    private let item = AccountKeychain(service: "com.poopalz.app", account: "api-token")
+    /// The tests give their own, so they never touch what the app has here.
+    var service = "com.poopalz.app"
+    private var item: AccountKeychain { AccountKeychain(service: service, account: "api-token") }
 
     func token() -> String? { (try? item.read()).flatMap { String(data: $0, encoding: .utf8) } }
 
@@ -15,8 +17,11 @@ struct KeychainTokenStore: TokenStore {
 
 /// The keys to your backed-up gut log. iCloud Keychain brings them to your next phone; Poopalz never gets them.
 struct KeychainLogKeyStore: LogKeyStore {
+    /// The tests give their own here too.
+    var service = "com.poopalz.app.log-key"
+
     private func item(_ keyID: String, _ accountID: String) -> AccountKeychain {
-        AccountKeychain(service: "com.poopalz.app.log-key", account: "\(accountID).\(keyID)", synced: true)
+        AccountKeychain(service: service, account: "\(accountID).\(keyID)", synced: true)
     }
 
     func key(_ keyID: String, accountID: String) throws -> Data? { try item(keyID, accountID).read() }

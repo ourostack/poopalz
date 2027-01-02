@@ -10,6 +10,12 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* A pal's slow bob, in pal.tsx. */
+@keyframes pal-idle {
+    from { transform: translateY(3px) rotate(-1.5deg) scale(1.015, 0.98); }
+    to { transform: translateY(-5px) rotate(1.5deg) scale(0.985, 1.02); }
+}
+
 @theme inline {
     --font-sans: 'Geist Variable', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
@@ -667,20 +673,23 @@
     initial-value: 0%;
 }
 
-@property --ouro-wash-clip {
+  @property --ouro-wash-b {
     syntax: "*";
     inherits: false;
 }
-@property --ouro-wash-b {
+
+  @property --ouro-wash-clip {
     syntax: "*";
     inherits: false;
 }
-@utility bdt {
-    --ouro-wash-clip: border-box;
-    --ouro-wash-b: 0%;
-}
+
 @utility state-layer {
     border-color: var(--ouro-bd);
+}
+
+@utility bdt {
+    --ouro-wash-b: 0%;
+    --ouro-wash-clip: border-box;
 }
 
 @utility bdw {

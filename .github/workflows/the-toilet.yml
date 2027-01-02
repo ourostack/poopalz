@@ -9,7 +9,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths: [Packages/PoopalzPages/**, Packages/PoopalzLog/**, api/test/log-vectors.json, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, .github/actions/select-xcode/**, .github/workflows/the-toilet.yml]
+    paths: [Packages/PoopalzPages/**, Poopalz/Borrowed/**, Packages/PoopalzLog/**, api/test/log-vectors.json, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, sites/app/**, Poopalz/Resources/Assets.xcassets/**, .github/actions/select-xcode/**, .github/workflows/the-toilet.yml, .github/workflows/press-on-iphone.yml]
 
 permissions:
   contents: read
@@ -24,18 +24,36 @@ jobs:
     name: Did the shared pages change?
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions: { contents: read, issues: read, pull-requests: read }
     outputs:
+      mac-line: ${{ steps.line.outputs.mac }}
       pages: ${{ steps.look.outputs.pages }}
+      iphone-parts: ${{ steps.parts.outputs.parts }}
     steps:
       # A pull request is checked out as its merge with main, so its first parent is main.
       - uses: actions/checkout@v4
         with: { fetch-depth: 2 }
+      - id: line
+        # A fix for a red main gets its Mac from main's line. Whatever goes wrong here, it just waits in the usual one.
+        # https://github.com/ourostack/.github/tree/main/tools/mac-line
+        name: Is this a fix for a red main?
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H 'Accept: application/vnd.github.raw' repos/ourostack/.github/contents/tools/mac-line/mac-line.mjs > "$RUNNER_TEMP/mac-line.mjs"
+          echo "mac=$(node "$RUNNER_TEMP/mac-line.mjs" macos-26)" >> "$GITHUB_OUTPUT"
       - id: look
         env:
-          READS: Packages/PoopalzPages Packages/PoopalzLog api/test/log-vectors.json Packages/PoopalzCore/Package.swift Packages/PoopalzCore/Sources/PoopalzRules pages sites/app .github/actions/select-xcode .github/workflows/the-toilet.yml
+          READS: Packages/PoopalzPages Poopalz/Borrowed Packages/PoopalzLog api/test/log-vectors.json Packages/PoopalzCore/Package.swift Packages/PoopalzCore/Sources/PoopalzRules pages sites/app Poopalz/Resources/Assets.xcassets .github/actions/select-xcode .github/workflows/the-toilet.yml .github/workflows/press-on-iphone.yml
         run: |
           # Only a clear no skips them. If this can't tell, they run.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- $READS; then echo "pages=no" | tee -a "$GITHUB_OUTPUT"; fi
+      - id: parts
+        name: How many Macs do the iPhone's presses need?
+        run: echo "parts=$(node pages/iphone/part.mjs count)" >> "$GITHUB_OUTPUT"
 
   rules:
     name: Shared pages (rules)
@@ -46,8 +64,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pages/swift.sh
+      - run: node --test pages/lists.test.mjs pages/iphone/part.test.mjs
       - run: swift test --build-system native --package-path Packages/PoopalzPages
       - run: swift test --build-system native --package-path Packages/PoopalzLog
+      - run: node --test pages/android/part.test.mjs
 
   web:
     name: Shared pages (web)
@@ -78,18 +98,26 @@ jobs:
           path: sites/app/pictures
           retention-days: 14
 
-  android:
-    name: Shared pages (Android)
+  # The presses are dealt out over several emulators (pages/android/part.mjs), and the last of these three jobs puts them together.
+  android-build:
+    name: Build for Android
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
+      - id: parts
+        name: How many emulators do the presses need?
+        run: |
+          parts=$(node pages/android/part.mjs count)
+          echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
       - run: pages/swift.sh android
       - name: Get Android's own build kit
         run: |
@@ -99,66 +127,146 @@ jobs:
       - name: Build the pages and the app
         run: |
           pages/look.sh android
+          node pages/lists.mjs android
           pages/android/swift.sh x86_64
           pages/android/locks.sh build
-          cd pages/android && ./gradlew --no-daemon -q :app:assembleRelease :press:assemblePress
+          # CrashTest hears the crash reports, so none of them reaches our server.
+          cd pages/android && ./gradlew --no-daemon -q -PreportsTo=http://127.0.0.1:8639/v1/diagnostics :app:assembleRelease :press:assemblePress
+      - name: Pack what the emulators need
+        run: tar -cf "$RUNNER_TEMP/built.tar" .build/log-android/phone pages/android/app/build/outputs/apk/release pages/android/press/build/outputs/apk/press
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-built
+          path: ${{ runner.temp }}/built.tar
+          if-no-files-found: error
+          retention-days: 14 # as long as the parts can be run again
+
+  android-part:
+    name: Press on Android (${{ matrix.part }})
+    needs: android-build
+    if: ${{ !cancelled() && needs.android-build.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.android-build.outputs.parts) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-built
+          path: ${{ runner.temp }}
+      - run: tar -xf "$RUNNER_TEMP/built.tar"
       - name: Let the emulator use the machine's own virtual processor
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: Press a reaction
+      - name: Press this part's pages
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
         with:
           api-level: 34
           arch: x86_64
           profile: pixel_4
           emulator-boot-timeout: 600
-          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash pages/android/locks.sh run && bash pages/android/press.sh
+          emulator-options: -no-window -no-snapshot -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none
+          # swiftshader_indirect, the runner's usual way of drawing, crashes the emulator as the review's cards slide (#779).
+          # adb waits forever for an emulator that has died. A part presses for about four minutes, and press.sh ends one that's stuck.
+          # The log's own tests need a phone too, and the first part has it.
+          script: |
+            case "$PART" in 1/*) bash pages/android/locks.sh run ;; esac
+            timeout -k 30 1200 bash pages/android/press.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-part-${{ matrix.part }}
+          path: pages/android/pictures
+          retention-days: 14
+
+  android:
+    name: Shared pages (Android)
+    needs: [changes, android-part]
+    # It runs whatever became of the parts, even when somebody cancelled them: a required check that's skipped counts as passed.
+    if: ${{ always() && needs.changes.outputs.pages != 'no' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: read, pull-requests: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: android-part-*
+          path: pages/android/pictures
+          merge-multiple: true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android
           path: pages/android/pictures
           retention-days: 14
+      - name: Did every part pass?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS: ${{ needs.android-part.result }}
+          PULL: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo "The parts: $PARTS"
+          [ "$PARTS" != success ] || exit 0
+          # A newer push ends this run, and its own run has the answer, so nothing is wrong here.
+          if [ "$PARTS" != failure ] && [ -n "$PULL" ]; then
+            now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL" --jq .head.sha)
+            if [ -n "$now" ] && [ "$now" != "$HEAD" ]; then echo "A newer push took this one's place."; exit 0; fi
+          fi
+          exit 1
+      - if: needs.android-part.result == 'success'
+        run: pages/look.sh seen android
+
+  # The presses are dealt out over several Macs (pages/iphone/part.mjs), and the job after this puts them together.
+  iphone-part:
+    name: Press on iPhone
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
+    # Pushes to main come faster than the Macs do, so they take turns, each with all its parts. The one whose turn it is finishes,
+    # then the newest goes. GitHub cancels this for those in between: the newest has their changes too.
+    concurrency:
+      group: the-toilet-iphone-${{ github.event.pull_request.number || github.ref }}
+    uses: ./.github/workflows/press-on-iphone.yml
+    with:
+      # Any number of parts presses everything, so this still does when the first job went wrong.
+      parts: ${{ needs.changes.outputs.iphone-parts || '[1,2,3,4,5,6,7,8]' }}
+      mac: ${{ github.ref == 'refs/heads/main' && 'macos-26' || needs.changes.outputs.mac-line || 'macos-latest' }}
 
   iphone:
     name: Shared pages (iPhone)
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
-    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
-    timeout-minutes: 45
-    # Pushes to main can come faster than a Mac does, so they take turns with one, and each gets its pictures.
-    concurrency:
-      group: the-toilet-iphone-${{ github.event.pull_request.number || github.ref }}
-      queue: max
+    needs: [changes, iphone-part]
+    # On main, a part is cancelled when a newer push takes its place, and that push has the answer.
+    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' && (github.event_name == 'pull_request' || needs.iphone-part.result != 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/select-xcode
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - name: Lock and open the log, and let today's app open it
-        run: swift test --package-path Packages/PoopalzLog
-      - name: Install XcodeGen
-        run: |
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/install-xcodegen.sh" \
-            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/c033da3a75dcb42bddb8e678777a69ac922a3212/scripts/install-xcodegen.sh
-          bash "$RUNNER_TEMP/install-xcodegen.sh" --prefix "$RUNNER_TEMP/xcodegen"
-      - name: Press a reaction
-        run: pages/iphone/press.sh
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: iphone-part-*
+          path: pages/iphone/pictures
+          merge-multiple: true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: iphone
           path: pages/iphone/pictures
           retention-days: 14
-      # What was on the screen when a press failed, in words and as a film.
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: iphone-failed
-          path: |
-            pages/iphone/build/*Tests/*.txt
-            pages/iphone/build/*Tests/*.mp4
-          if-no-files-found: ignore
-          retention-days: 14
+      - name: Did every part pass?
+        run: test "${{ needs.iphone-part.result }}" = success
+      - run: pages/look.sh seen iphone

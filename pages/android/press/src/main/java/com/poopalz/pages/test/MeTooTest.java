@@ -20,7 +20,7 @@ public class MeTooTest {
     /** The page is taller than the screen, so what isn't there yet may be further down or up. */
     private void see(String words) {
         for (int tries = 0; tries < 12; tries++) {
-            if (phone.wait(Until.hasObject(By.text(words)), tries == 0 ? 30_000 : 1_000)) return;
+            if (tries == 0 ? Seen.here(phone, By.text(words)) : phone.wait(Until.hasObject(By.text(words)), 1_000)) return;
             // Down the edge, because a finger on the wheel turns it.
             int edge = phone.getDisplayWidth() / 40, high = phone.getDisplayHeight() * 2 / 5, low = phone.getDisplayHeight() * 3 / 5;
             phone.swipe(edge, tries < 6 ? low : high, edge, tries < 6 ? high : low, 20);
@@ -29,8 +29,7 @@ public class MeTooTest {
     }
 
     private void press(String label) {
-        see(label);
-        phone.findObject(By.text(label)).click();
+        Press.on(phone, By.text(label), () -> see(label));
         phone.waitForIdle();
     }
 
@@ -55,7 +54,7 @@ public class MeTooTest {
     public void sayingWhatItWas() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
             press("One brewing? Warn them\u00a0🚨");
             // A button that has just turned into another one does nothing for a second.
             Thread.sleep(1200);
@@ -73,10 +72,10 @@ public class MeTooTest {
             phone.click(at(-5).x, at(-5).y);
             sees("That's it, with #stanky");
             picture(look + "-picked");
-            phone.findObject(By.desc("That's it, with #stanky")).click();
+            Press.on(phone, By.desc("That's it, with #stanky"), () -> sees("That's it, with #stanky"));
             see("Flush 🚽");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }
