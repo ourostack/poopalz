@@ -1,19 +1,22 @@
-import { StrictMode, useEffect, useSyncExternalStore } from "react";
+import { StrictMode, useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { OuroScreen, type OuroScreenProps } from "@/components/ouro/ouro-screen/ouro-screen";
 import { PageSection, PageShell } from "@/components/ouro/page-shell/page-shell";
 import { screenCatalog, type ComposedNode } from "@/lib/ouro/a2ui-core";
 import { openBrain, type Brain } from "./brain";
+import { DrawContext } from "./draw";
+import { components } from "./lists";
+import parts from "../../../pages/parts/parts.json";
 import "./index.css";
 
-const catalog = screenCatalog();
+const catalog = screenCatalog(parts as unknown as Parameters<typeof screenCatalog>[0]);
 
 function Screen(props: Pick<OuroScreenProps, "tree" | "onEvent">) {
   return (
     <PageShell>
       <main>
         <PageSection>
-          <OuroScreen catalog={catalog} onProblems={(problems) => console.error("problems", JSON.stringify(problems))} {...props} />
+          <OuroScreen catalog={catalog} components={components} onProblems={(problems) => console.error("problems", JSON.stringify(problems))} {...props} />
         </PageSection>
       </main>
     </PageShell>
@@ -28,7 +31,18 @@ function Pages({ brain }: { brain: Brain }) {
     // A code is six boxes, and typing starts in the one Tab would reach.
     (part?.querySelector<HTMLElement>('[tabindex="0"]') ?? part)?.focus();
   }, [page]);
-  return <Screen tree={page.tree} onEvent={({ id, event, value }) => brain.tell({ type: "event", id, event, value }).tree} />;
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    const { say } = page;
+    // The same words again are only read out if they've changed.
+    if (say) setSaid((was) => (was === say ? `${say}\u00a0` : say));
+  }, [page]);
+  return (
+    <DrawContext value={brain.draw}>
+      <Screen tree={page.tree} onEvent={({ id, event, value }) => brain.tell({ type: "event", id, event, value }).tree} />
+      <p role="status" className="sr-only">{said}</p>
+    </DrawContext>
+  );
 }
 
 /** What to show when the pages themselves can't run. */

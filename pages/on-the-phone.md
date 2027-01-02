@@ -68,6 +68,7 @@ Lose one of these and something a person did, such as deleting a drop, never hap
 | `poopalz.toDelete.<account id>` | Drops to delete | List of text, drop ids |
 | `poopalz.toShow.<account id>` | Drops whose details changed for the inner bowl | List of text, drop ids |
 | `poopalz.toMove.<account id>` | Log entries whose drops have an old time there | List of text, entry ids |
+| `poopalz.findableToSend.<account id>` | What they chose for "Let pals find me", until our server has it. **Losing a no would leave somebody findable who asked not to be.** | Yes or no |
 | `poopalz.tooOld.<account id>` | How many drops got too old to send, to tell them | Number |
 | `poopalz.invited.<account id>` | Who each invite code was texted to | JSON as data, text dates: invite code to `Invitee` (`name`, `contact`, `email`, `nudgedAt`, `unsaid`) |
 | `poopalz.invited` | The same, from builds up to 1.0 that kept one for the whole phone. It moves to the first account. | The same |
@@ -129,7 +130,7 @@ Lose one of these and something a person did, such as deleting a drop, never hap
 | Notifications from pals that are still on the phone | Each carries `kind`, `dropId`, `liveDropId` and `invite`, as `PushRoute` reads them | A tap has to open the same place |
 | Reacting from a notification | Category `drop`, with four buttons, each named by its emoji | The same category and names, or the buttons on one that's already there do nothing |
 | The notice that a reaction from a notification didn't go | A notification named by the drop's id | A tap on one from before has to open the drop |
-| The home-screen widget and the control | Kinds `drop` and `drop.control`, in `com.poopalz.app.widget`. They keep nothing. | The same kinds, or people's widgets go blank. The widget opens `poopalz://drop`, or `poopalz://drop/<kind>` from its buttons (`goodOl`, `perfect`, `coffee`, `gassy`). The control runs `OpenWheelIntent`. |
+| The home-screen widget and the control | Kinds `drop` and `drop.control`, in `com.poopalz.app.widget`. They keep nothing. | The same kinds, or people's widgets go blank. The widget opens `poopalz://drop`, or `poopalz://drop/<kind>` from its buttons (`goodOl`, `perfect`, `coffee`, `gassy`). The shared page takes the kind as `/drop?kind=<kind>`. The control runs `OpenWheelIntent`. |
 | Siri and Shortcuts | The intents in [`DropIntents.swift`](../Poopalz/App/DropIntents.swift) and `OpenWheelIntent` | The same names and settings, or people's own shortcuts stop working |
 
 There's no app group: nothing is shared with the widget.

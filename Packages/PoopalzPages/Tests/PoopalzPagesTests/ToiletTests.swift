@@ -56,7 +56,7 @@ import Testing
     }
 
     private func message(_ type: String, after seconds: Int = 0) -> String {
-        #"{"v":2,"type":"\#(type)","now":\#(start + seconds * 1000)}"#
+        #"{"v":2,"type":"\#(type)","now":\#(start + seconds * 1000)\#(type == "start" ? #","link":"https://app.poopalz.com/toilet""# : "")}"#
     }
 
     private func press(after seconds: Int) -> String {
@@ -75,7 +75,9 @@ import Testing
             return own + (node["children"] as? [[String: Any]] ?? []).flatMap(said)
         }
         let answer = try reply(&brain, message)
-        return said(try #require(answer["tree"] as? [String: Any]))
+        // After the frame's tabs.
+        let page = try #require((answer["tree"] as? [String: Any])?["children"] as? [[String: Any]])
+        return said(try #require(page.last))
     }
 
     private func holding(_ item: FeedItem) -> Toilet { Toilet(items: [item], me: me, calendar: Calendar(identifier: .gregorian)) }

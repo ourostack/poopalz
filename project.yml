@@ -24,7 +24,7 @@ packages:
   # Sign-in, crash reports and showing the API it's the real app. The API can be on a newer version (api/package.json) when only the server half changed.
   AppServices:
     url: https://github.com/ourostack/app-services
-    exactVersion: 0.4.0
+    exactVersion: 0.7.0
 targets:
   Poopalz:
     type: application
@@ -87,6 +87,9 @@ targets:
       # Ouro Feel reads the shapes the app draws.
       - package: OuroUIApple
         product: OuroFeelCore
+      # What keeps things on the phone for the shared pages. The tests open today's saved files with it.
+      - package: OuroUIApple
+        product: OuroApp
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app.tests

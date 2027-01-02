@@ -2280,9 +2280,10 @@ struct AppModelTests {
         #expect(first.isOnboarded && first.offersPooping)
         await first.letPoopingDropDown()
         #expect(phone.asked == 1)
-        first.wentToAddPooping()
+        first.goingToAddPooping()
+        #expect(first.poopingOffer == .add, "the page doesn't change while it's still in front")
 
-        // iOS closed Poopalz while they were in Shortcuts.
+        // iOS closed Poopalz while they were in Shortcuts, before it had heard it was in the background.
         let second = model(phone, on: fake)
         #expect(second.offersPooping && !second.isCheckingPoopingOffer, "it's there at once")
         await second.cameToFront()
@@ -2997,6 +2998,7 @@ struct AppModelTests {
         await fake.holdAnswers(true)
         let dropping = Task { await model.drop(.coffee, to: .pals(["pal-felix"])) }
         try await wait { await fake.heldCount == 1 }
+        await model.logSaved()
         let relaunched = self.model(fake)
         #expect(relaunched.outbox.items.map(\.audience) == [.pals(["pal-felix"])])
         await fake.holdAnswers(false)
@@ -3014,6 +3016,7 @@ struct AppModelTests {
         await fake.holdAnswers(true)
         let dropping = Task { await model.drop(.coffee, to: .all) }
         try await wait { await fake.heldCount == 1 }
+        await model.logSaved()
         let relaunched = self.model(fake)
         #expect(relaunched.outbox.count == 1)
         await relaunched.flushOutbox(force: true)

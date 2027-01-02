@@ -28,24 +28,8 @@ extension Show {
     /// From the window's measure to the one touches are told in.
     public static func inside(_ x: Double, _ y: Double) -> Point { Point(x / 0.94, (y + 14) / 0.94) }
 
-    /// The colour each kind wore in Ari's 2019 file. Three he hadn't drawn yet are mixed from them.
-    public static func color(of kind: PooType) -> Color {
-        switch kind {
-        case .gassy: Color(0x889F2A)
-        case .baby: Color(0x3C7AC1)
-        case .brick: Color(0x96303C)
-        case .perfect: Color(0x4EAC63)
-        case .watery: Color(0x4E95B7)
-        case .coffee: Color(0x51554D)
-        case .beer: Color(0x9C9B00)
-        case .stanky: Color(0x629D1C)
-        case .giant: Color(0x6B8166)
-        case .splash: Color(0x2F629C)
-        case .spicy: Color(0xAA1427)
-        case .explosive: Color(0xF89836)
-        case .goodOl, .pizza, .warning: Color(0x61AFAE)
-        }
-    }
+    /// The colour each kind wore in Ari's 2019 file.
+    public static func color(of kind: PooType) -> Color { Color(kind.hex) }
 
     private static let shine = Item.shape(Shape(id: "shine", path: .everywhere, fill: .radial([.init(at: 0, color: Color(0xFFFFFF, 0.34)), .init(at: 1, color: Color(0xFFFFFF, 0))], center: Point(0, -45), radius: 225)))
     private static let floor = Path.arc(0, 104, 130, 46)

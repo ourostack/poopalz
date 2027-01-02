@@ -5,7 +5,7 @@ import UserNotifications
 /// iOS's side of notifications, swapped out in tests.
 struct PushPermission {
     enum Status { case neverAsked, off, on }
-    typealias DropDown = PoopingAsk.DropDown
+    typealias DropDown = PingsDropDown
 
     /// What this phone says now. iOS's own question can only be asked while it's `neverAsked`.
     var status: @MainActor () async -> Status
@@ -88,26 +88,5 @@ enum Pings: String {
     /// `broken` only counts where Apple should have given a token: a build from Xcode may not be allowed one.
     func event(environment: String) -> ProductEvent? {
         self == .broken && environment != "production" ? nil : ProductEvent(rawValue: "pings_\(rawValue)")
-    }
-}
-
-/// Why notifications are worth a yes, asked at the moment there's something to hear about.
-enum PushAsk: Equatable {
-    /// You just sent an invite, to this person when we know who.
-    case joins(String?)
-    /// You asked someone who's already here.
-    case saysYes(String)
-    /// You just became pals.
-    case drops(String)
-    /// You're back on a new phone, or you've just dropped your first.
-    case pals
-
-    var question: String {
-        switch self {
-        case .joins(let name): "Want to know when \(name ?? "your pal") joins?"
-        case .saysYes(let name): "Want to know when \(name) says yes?"
-        case .drops(let name): "Want to know when \(name) drops one?"
-        case .pals: "Want to know when your pals poo?"
-        }
     }
 }

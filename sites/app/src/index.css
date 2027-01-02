@@ -10,6 +10,12 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* A pal's slow bob, in pal.tsx. */
+@keyframes pal-idle {
+    from { transform: translateY(3px) rotate(-1.5deg) scale(1.015, 0.98); }
+    to { transform: translateY(-5px) rotate(1.5deg) scale(0.985, 1.02); }
+}
+
 @theme inline {
     --font-sans: 'Geist Variable', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
@@ -780,4 +786,9 @@
     syntax: "<number>";
     inherits: false;
     initial-value: 1;
+}
+
+/* What's thrown is drawn a little past the page's edge, and must not make it scroll sideways. */
+#root {
+  overflow-x: clip;
 }

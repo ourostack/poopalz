@@ -565,6 +565,7 @@ private actor CountingProver: RequestProver {
         #expect(Handle.suggestion(from: "Zoë") == "zoe")
         #expect(Handle.suggestion(from: "💩") == "")
         #expect(Handle.suggestion(from: "Al") == "")
+        #expect(Handle.suggestion(fromLatin: "Zoë Nguyễn") == "zoenguyen")
     }
 
     @Test func aTakenOneComesWithAnother() async throws {

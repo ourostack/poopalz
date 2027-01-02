@@ -78,17 +78,7 @@ final class AppModel {
         var unsaid: Bool?
     }
 
-    /// Someone you invited, and how far they've got.
-    struct Invited: Identifiable, Equatable {
-        enum Status: Equatable { case sent(Date), opened, here, pals }
-        /// The invite's code, or "@handle" for someone you asked by handle.
-        var id: String
-        var name: String
-        var status: Status
-        /// The invite, when there's one to take back.
-        var invite: Invite?
-        var nudgedAt: Date?
-    }
+    typealias Invited = InvitedPerson
 
     enum OnboardingStep: Equatable { case hello, signIn, profile, duo, notifications }
 
@@ -307,14 +297,14 @@ final class AppModel {
             // A drop of your own that everybody reacted to, with the longest name there can be.
             if UserDefaults.standard.bool(forKey: "PoopalzReactions") {
                 let names = [("Felix", "🙌"), ("Bartholomew Featherstone", "🙌"), ("Maya", "🙌"), ("Dana", "🙌"), ("Theo", "🔥"), ("Oren", "😂")]
-                seed.feed.insert(FeedItem(id: "d0", from: PersonRef(id: "me", name: "Ari"), type: .explosive, at: .now, mine: true, reactions: names.map {
+                seed.feed.insert(FeedItem(id: "d0", from: PersonRef(id: "me", name: "Robin"), type: .explosive, at: .now, mine: true, reactions: names.map {
                     Reaction(from: PersonRef(id: "pal-\($0.0)", name: $0.0), emoji: Chosen($0.1), at: .now)
                 }), at: 0)
             }
             // Felix reacted to your last one while you were away.
             if UserDefaults.standard.bool(forKey: "PoopalzEarlier") {
                 defaults.set(Date.distantPast, forKey: Keys.sawReactions)
-                seed.feed.append(FeedItem(id: "d9", from: PersonRef(id: "me", name: "Ari"), type: .coffee, at: .now - 4 * 3600, mine: true, reactions: [Reaction(from: PersonRef(id: "pal-felix", name: "Felix"), emoji: "😂", at: .now - 600)]))
+                seed.feed.append(FeedItem(id: "d9", from: PersonRef(id: "me", name: "Robin"), type: .coffee, at: .now - 4 * 3600, mine: true, reactions: [Reaction(from: PersonRef(id: "pal-felix", name: "Felix"), emoji: "😂", at: .now - 600)]))
             }
             if config.seedInvites {
                 let soon = Date().addingTimeInterval(-3 * 3600)
@@ -379,7 +369,7 @@ final class AppModel {
                         defaults.set(true, forKey: Keys.pushAskedAtDrop)
                     }
                     model.proof = "fake-proof"
-                    let joining = Task { try? await model.createAccount(name: "Ari", handle: "poopalz_ari") }
+                    let joining = Task { try? await model.createAccount(name: "Robin", handle: "robinflush") }
                     // Joining waits for your pals, so with answers held it goes on to the app as soon as they've been asked for.
                     if config.holdAnswers { await fake.untilReadHeld() } else { await joining.value }
                     if config.seedInvites {
@@ -2676,7 +2666,7 @@ final class AppModel {
     /// Whether that page is what shows now.
     var offersPooping: Bool {
         guard isOnboarded, let poopingDropDown else { return false }
-        return PoopingAsk.offersSetUp(isNew: poopingOffer != nil, hasReadyMade: hasReadyMade, dropDown: poopingDropDown)
+        return poopingDropDown.offersPooping(isNew: poopingOffer != nil, hasReadyMade: hasReadyMade)
     }
 
     /// Whether pings show, as that page goes by it. After a restart it's what the page went by before, until the phone says, so
@@ -2703,6 +2693,9 @@ final class AppModel {
             if self.session == session, isCheckingPoopingOffer { poopingOffer = nil }
         }
     }
+
+    /// Saved as they tap, because iOS can close Poopalz before it hears it has left. The page itself turns over once they're away.
+    func goingToAddPooping() { if poopingOffer != nil { defaults.set(PoopingOffer.beenToShortcuts.rawValue, forKey: Keys.poopingOffer) } }
 
     func wentToAddPooping() { if poopingOffer != nil { poopingOffer = .beenToShortcuts } }
 

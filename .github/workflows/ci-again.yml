@@ -18,7 +18,7 @@ permissions:
   checks: read # Says when a job hit its time limit.
   contents: read
   issues: write
-  statuses: read
+  deployments: read
 
 jobs:
   again:

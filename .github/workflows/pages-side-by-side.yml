@@ -1,0 +1,25 @@
+name: Pages side by side
+
+# Makes one page that shows each shared page beside today's app, on iPhone, Android and the web, in light and dark:
+# https://github.com/ourostack/poopalz/blob/pages-side-by-side/README.md. It goes again whenever either has new pictures.
+on:
+  workflow_run:
+    workflows: [Pages drawn natively, Site pictures]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pages:
+    name: Pages side by side
+    uses: ourostack/ouro-ui/.github/workflows/page-pictures.yml@main
+    with:
+      pressed-by: the-toilet.yml
+      today: app-pictures
+      today-by: site-pictures.yml
+    permissions:
+      contents: write
+      actions: read
