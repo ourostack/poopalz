@@ -16,7 +16,7 @@ import PoopalzCore
 
     @Test func hasEverySet() {
         let kinds = Set(Self.sets.map { $0.split(separator: "/").last! })
-        #expect(kinds == ["long-log", "damaged-log", "damaged-log-moved-aside", "unsent-drops", "backup-off", "two-accounts", "signed-out"])
+        #expect(kinds == ["long-log", "damaged-log", "damaged-log-moved-aside", "unsent-drops", "backup-off", "two-accounts", "signed-out", "saved-by-a-page"])
     }
 
     @Test(arguments: sets) func todaysAppFindsEverything(in set: String) async throws {

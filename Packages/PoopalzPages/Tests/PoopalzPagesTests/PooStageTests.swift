@@ -132,6 +132,93 @@ import Testing
         #expect(watch(&stage, start + 1000, start + 1003).contains(PooStage.question))
     }
 
+    // MARK: What he remembers
+
+    private func keeps(_ stage: PooStage) throws -> PooStage.Keeps { try JSONDecoder().decode(PooStage.Keeps.self, from: Data(#require(stage.keeps).utf8)) }
+
+    @Test func heWaitsForWhatHeRemembersAndCarriesItOn() throws {
+        var stage = PooStage(), before = Show.Memory()
+        (before.said, before.wasPoked, before.brush) = (["hello.morning": [0, 1]], true, 2)
+        stage.hear(.show(sam(.init(isReading: true))), now: start)
+        #expect(stage.frame(now: start, points: 1) == nil && stage.state.next == nil)
+        stage.hear(.show(sam(.init(memory: before))), now: start + 1)
+        #expect(!watch(&stage, start + 1, start + 20).isEmpty)
+        let now = try keeps(stage).memory
+        #expect(now.said["hello.morning"]?.prefix(2) == [0, 1] && now.said["hello.morning"]?.count == 3 && now.wasPoked && now.brush >= 2)
+    }
+
+    /// The phone couldn't say until he had already been talking.
+    @Test func whatComesLateGoesBehindWhatHesSaidSince() throws {
+        var stage = settled(), before = Show.Memory()
+        let said = try keeps(stage).memory
+        before.said = ["hello.night": [3]]
+        stage.hear(.show(sam(.init(memory: before))), now: start + 20)
+        let both = try keeps(stage).memory
+        #expect(both.said["hello.night"] == [3] && both.said["hello.morning"] == said.said["hello.morning"])
+        // Only once, or an old one would undo what he has said since.
+        before.said = ["hello.night": [5]]
+        stage.hear(.show(sam(.init(memory: before))), now: start + 25)
+        watch(&stage, start + 25, start + 30)
+        #expect(try keeps(stage).memory.said["hello.night"] == [3])
+    }
+
+    @Test func leavingKeepsWhatHeHasOnlyJustSaid() {
+        var stage = PooStage()
+        stage.hear(.show(sam), now: start)
+        #expect(stage.keeps == nil)
+        stage.hear(.gone, now: start + 0.5)
+        #expect(stage.keeps != nil)
+    }
+
+    /// 1 January 2027 where they are, which is still the day before in UTC.
+    @Test func aSpecialDaysLineIsSaidOnceEver() throws {
+        let day = 1_798_761_600.0 - 3600, line = try #require(Show.special(on: Date(timeIntervalSince1970: 1_798_800_000)))
+        func owner(_ around: PooStage.Around = .init()) -> PooStage.Owner { .init(name: "Sam", kind: "goodOl", isAlone: false, isStill: false, zone: 7200, around: around.written) }
+        func spins(_ stage: inout PooStage, _ from: Double) -> [String] {
+            var heard: [String] = []
+            for (spin, kind) in [PooType.stanky, .splash, .goodOl].enumerated() {
+                let at = from + Double(spin) * 10
+                stage.hear(.touch, now: at)
+                stage.hear(.turn(kind, by: 90, speed: 200), now: at)
+                stage.hear(.land(kind), now: at + 1)
+                if stage.state.says == line.replacing(" I ", with: " I\u{A0}") { heard.append(line) }
+                heard += watch(&stage, at + 1, at + 9).filter { $0 == line.replacing(" I ", with: " I\u{A0}") }
+            }
+            return heard
+        }
+        var stage = PooStage()
+        // A spin from before he's in doesn't use it up.
+        stage.hear(.show(owner(.init(isReading: true))), now: day - 2)
+        stage.hear(.land(.beer), now: day - 1)
+        stage.hear(.show(owner()), now: day)
+        watch(&stage, day, day + 12)
+        #expect(spins(&stage, day + 12).count == 1)
+        #expect(try keeps(stage).special == line)
+        var later = PooStage()
+        later.hear(.show(owner(.init(special: line))), now: day)
+        watch(&later, day, day + 12)
+        #expect(spins(&later, day + 12).isEmpty)
+    }
+
+    @Test func heSaysWhoHeIsToSomebodyNew() {
+        var stage = PooStage()
+        stage.hear(.show(sam(.init(isFirst: true))), now: start)
+        #expect(watch(&stage, start, start + 3).first == "Hi, Sam! I’m your poo. Give me a spin.")
+    }
+
+    /// A page that came after the one he told hears it again, and a frame doesn't carry it every time.
+    @Test func whatHeKeepsIsSentWhenItsNewOrHesShown() throws {
+        var stage = PooStage()
+        func tell(_ type: String, _ now: Double) throws -> Bool {
+            let json = try stage.reply(to: Data(#"{"type":"\#(type)","now":\#(now),"name":"Sam","kind":"goodOl"}"#.utf8)).json
+            return try #require(JSONSerialization.jsonObject(with: json) as? [String: Any])["keeps"] != nil
+        }
+        #expect(try !tell("show", start))
+        #expect(try tell("gone", start + 1))
+        #expect(try tell("show", start + 2))
+        #expect(try !tell("frame", start + 2.1))
+    }
+
     @Test func thePhoneRestsOnceHesFastAsleep() {
         var stage = PooStage()
         stage.hear(.show(sam), now: start)

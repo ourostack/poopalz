@@ -8,6 +8,8 @@ import SwiftUI
     static let shared = OnStage()
 
     private(set) var state = PooStage.State()
+    /// What the page should keep for him.
+    private(set) var keeps: String?
     private var isOn = false
     @ObservationIgnored private var stage = PooStage()
     @ObservationIgnored private var turningTo: PooType?
@@ -22,12 +24,15 @@ import SwiftUI
         share()
     }
 
-    private func share() { if state != stage.state { state = stage.state } }
+    private func share() {
+        if state != stage.state { state = stage.state }
+        if keeps != stage.keeps { keeps = stage.keeps }
+    }
 
     func frame(at date: Date, points: Double) -> Show.Frame? {
         let frame = stage.frame(now: date.timeIntervalSince1970, points: points)
         // Not while it's being drawn.
-        if state != stage.state { Task { share() } }
+        if state != stage.state || keeps != stage.keeps { Task { share() } }
         return frame
     }
 

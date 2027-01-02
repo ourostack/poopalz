@@ -74,7 +74,7 @@ struct YouAndPals {
     }
 
     private mutating func take(account outcome: Outcome) {
-        let said = Who(account: outcome), now = said == .unclear && who != .nobody ? who : said
+        let now = Who(outcome, before: who)
         if now.id != who.id { (pals, knowsAll) = ([], false) }
         who = now
     }
@@ -92,14 +92,14 @@ struct YouAndPals {
 }
 
 extension YouAndPals.Who {
-    /// By what the phone has for `SavedAccount.account`. The iPhone app has nobody signed in when there are no `signIns`, or when it can't
-    /// make the account out.
-    init(account outcome: Outcome) {
+    /// What the phone said of `SavedAccount.account`. When it can't say, whoever was here `before` still is.
+    init(_ outcome: Outcome, before: Self) {
+        /// The iPhone app has nobody signed in when there are no `signIns`, or when it can't make the account out.
         struct Account: Decodable { var signIns: [String]? }
         self = switch outcome {
         case .value(let value, _): value.kept(Account.self)?.signIns?.isEmpty == false ? value.kept(YouAndPals.You.self).map(Self.you) ?? .nobody : .nobody
         case .failed("missing"), .failed("damaged"), .failed("unsupported"): .nobody
-        default: .unclear
+        default: before == .nobody ? .unclear : before
         }
     }
 

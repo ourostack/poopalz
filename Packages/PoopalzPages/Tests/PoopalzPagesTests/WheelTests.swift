@@ -1,5 +1,5 @@
 import Foundation
-import PoopalzRules
+@testable import PoopalzRules
 import Testing
 @testable import PoopalzPages
 
@@ -318,6 +318,70 @@ import Testing
         #expect(try around() == .init(isAsking: true))
         _ = wheel.hear(Event(id: "drop-no-ping", name: "press"), now: now)
         #expect(try around() == .init())
+    }
+
+    // MARK: What the poo remembers
+
+    private func around(_ wheel: Wheel) throws -> PooStage.Around { try JSONDecoder().decode(PooStage.Around.self, from: Data(#require(said("drop-wheel", wheel, "around")).utf8)) }
+
+    private func remembers(_ keeps: PooStage.Keeps, _ wheel: inout Wheel) throws -> Job? {
+        wheel.hear(Event(id: "drop-wheel", name: "remember", value: .fields(["what": .text(String(decoding: try JSONEncoder().encode(keeps), as: UTF8.self))])), now: now)
+    }
+
+    private func said(_ lines: [String: [Int]]) -> Show.Memory {
+        var memory = Show.Memory()
+        memory.said = lines
+        return memory
+    }
+
+    /// Kept as the iPhone app keeps it, which is JSON as data.
+    private func bytes(_ memory: Show.Memory) throws -> Value { .fields(["$bytes": .text(try JSONEncoder().encode(memory).base64EncodedString())]) }
+
+    private func kept(_ phone: [String: Value]) throws -> Show.Memory? {
+        try phone["poopalz.show"]?["$bytes"]?.text.flatMap { Data(base64Encoded: $0) }.map { try JSONDecoder().decode(Show.Memory.self, from: $0) }
+    }
+
+    @Test func whatThePooRemembersIsThereTheNextTime() throws {
+        var phone: [String: Value] = ["poopalz.show": try bytes(said(["quiet": [1]])), "poopalz.showSpecial": "Old"], wheel = Wheel(name: "Sam", pals: five)
+        #expect(try around(wheel).isReading)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(try around(wheel) == .init(memory: said(["quiet": [1]]), special: "Old"))
+        serve(try remembers(.init(memory: said(["quiet": [1, 2]]), special: "New"), &wheel), &wheel, &phone)
+        #expect(try kept(phone) == said(["quiet": [1, 2]]) && phone["poopalz.showSpecial"] == "New")
+        // He says it again each time he's shown, and that saves nothing.
+        #expect(try remembers(.init(memory: said(["quiet": [1, 2]]), special: "New"), &wheel) == nil)
+        var next = Wheel(name: "Sam", pals: five)
+        serve(shown(&next), &next, &phone)
+        #expect(try around(next) == .init(memory: said(["quiet": [1, 2]]), special: "New"))
+    }
+
+    @Test func whatCannotBeReadYetIsNotLost() throws {
+        var phone: [String: Value] = ["poopalz.show": try bytes(said(["quiet": [1]]))], wheel = Wheel(name: "Sam", pals: five)
+        let before = phone
+        serve(shown(&wheel), &wheel, &phone, locked: "poopalz.show")
+        // He comes in all the same.
+        #expect(try around(wheel) == .init())
+        serve(try remembers(.init(memory: said(["quiet": [4]])), &wheel), &wheel, &phone, locked: "poopalz.show")
+        #expect(phone == before)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(try kept(phone) == said(["quiet": [1, 4]]))
+        #expect(try around(wheel).memory == said(["quiet": [1, 4]]))
+    }
+
+    @Test func whatIsDamagedStartsAgain() throws {
+        var phone: [String: Value] = ["poopalz.show": .fields(["$bytes": "AP8="])], wheel = Wheel(name: "Sam", pals: five)
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(try around(wheel) == .init())
+        serve(try remembers(.init(memory: said(["quiet": [4]])), &wheel), &wheel, &phone)
+        #expect(try kept(phone) == said(["quiet": [4]]))
+    }
+
+    @Test func somebodyNewIsNewUntilTheyDropOne() throws {
+        var phone: [String: Value] = [:], wheel = Wheel(name: "Sam", pals: five)
+        serve(wheel.hear(Event(id: "drop", name: "shown", value: .fields(["first": "yes"])), now: now), &wheel, &phone)
+        #expect(try around(wheel).isFirst)
+        send(&wheel)
+        #expect(try !around(wheel).isFirst)
     }
 
     // MARK: Pings, and an idea that's in

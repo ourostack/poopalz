@@ -146,7 +146,7 @@ struct Frame: Page {
         latest = now
         switch (id, offer) {
         case (Self.accountJob, .whose):
-            guard outcome == .failed("unsupported") || YouAndPals.Who(account: outcome) != .nobody else {
+            guard outcome == .failed("unsupported") || YouAndPals.Who(outcome, before: .nobody) != .nobody else {
                 go = .start("hello")
                 return nil
             }

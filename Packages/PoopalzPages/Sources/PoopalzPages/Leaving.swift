@@ -202,7 +202,7 @@ struct Leaving: Page {
 
     /// The token goes before what says they're through first run, and the account last. If the app is closed halfway, it opens next on
     /// somebody whose token is gone, and that starts this again as `ended`.
-    private static let signedOut: [Step] = settings(["sawReactions", "sawStreaks", "ownWords", "lastLines", "pals", "ranPooping", "poopingDeck", "poopingLast", "poopingMet", "toldAboutPostHog", "poopingOffer"])
+    private static let signedOut: [Step] = settings(["sawReactions", "sawStreaks", "ownWords", "lastLines", "pals", "ranPooping", "poopingDeck", "poopingLast", "poopingMet", "poopingOffer"])
         + [.work(.ask(kind: "App.Export", input: .fields(["do": "forget"]))), .work(.delete(key: SavedAccount.token)), .work(.delete(setting: SavedAccount.onboarded)), .work(.delete(setting: SavedAccount.account))]
 
     private func everything(of id: String) -> [Step] {

@@ -10,7 +10,7 @@ struct LeavingTests {
     private static let drop = "0B8F7A5E-0000-4000-8000-00000000000A"
     private static let log = Data(#"{"entries":[{"id":"\#(drop)"}]}"#.utf8)
     /// What only the person who was here needs.
-    private static let whoWasHere: Set = ["account", "onboarded", "pals", "ownWords", "lastLines", "sawStreaks", "sawReactions", "ranPooping", "poopingDeck", "poopingLast", "poopingMet", "toldAboutPostHog", "poopingOffer"]
+    private static let whoWasHere: Set = ["account", "onboarded", "pals", "ownWords", "lastLines", "sawStreaks", "sawReactions", "ranPooping", "poopingDeck", "poopingLast", "poopingMet", "poopingOffer"]
     private static let others: Set = ["backup.PAL", "toShow.PAL"]
 
     /// Sam's phone, with everything the app keeps on it, and some of what a pal who was here before left.

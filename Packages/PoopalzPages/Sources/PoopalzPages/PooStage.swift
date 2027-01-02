@@ -62,6 +62,13 @@ public struct PooStage: Sendable {
         var isAsking = false
         /// It would be, but something else has the question's place.
         var isHeld = false
+        /// They've never dropped one, so he says who he is.
+        var isFirst = false
+        /// What the page has kept for him from before, once it has been read. He waits to come in while it's being read.
+        var memory: Show.Memory?
+        /// The last special line he said, which he never says again.
+        var special: String?
+        var isReading = false
 
         var isWriting: Bool { letters != nil }
 
@@ -71,6 +78,13 @@ public struct PooStage: Sendable {
             encoder.outputFormatting = .sortedKeys
             return (try? encoder.encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         }
+    }
+
+    /// What the page should keep for the next time the app opens. It comes back in `Around`.
+    struct Keeps: Equatable, Codable {
+        var memory: Show.Memory
+        /// The special line he has just said, if he has.
+        var special: String?
     }
 
     /// What's true of him now, beside how he looks.
@@ -103,6 +117,14 @@ public struct PooStage: Sendable {
     private var saidAt = -1.0
     private var zone = 0.0
     private var around = Around()
+    /// `Keeps` as JSON, for the wheel's `remember`. The platforms only pass it on.
+    public private(set) var keeps: String?
+    /// What `show.remembered` was when that was written.
+    private var kept = 0
+    private var hasRecalled = false
+    /// The special line he has still to say, and the last he said.
+    private var special: String?, saidSpecial: String?
+    private var toldKeeps: String?
 
     /// The question itself is on the page, with its buttons.
     static let question = "Quick question, just down there. No ads. Ever."
@@ -126,13 +148,17 @@ public struct PooStage: Sendable {
         case .gone:
             guard since != nil else { return }
             act(now) { show, t in show.letGo(at: t) }
+            keep()
             (ran, since, left, turned, state.next) = (time(now), nil, now, nil, nil)
         case .turn(let kind, let by, let speed):
             act(now) { $0.turn(at: $1, to: kind, speed: max(2, abs(speed)), clockwise: speed >= 0, by: by) }
             turned = abs(speed) > 2 ? time(now) : nil
         case .land(let kind):
             turned = nil
-            act(now) {
+            guard since != nil else { return }
+            if let line = Show.special(on: Date(timeIntervalSince1970: now), in: calendar), line != (saidSpecial ?? around.special) { special = line } else { special = nil }
+            act(now) { [special] in
+                $0.special = special
                 $0.turn(at: $1, to: kind, speed: 0, clockwise: true)
                 $0.land(at: $1)
             }
@@ -167,9 +193,25 @@ public struct PooStage: Sendable {
         return (hours % 24, hours / 24)
     }
 
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: Int(zone)) ?? .gmt
+        return calendar
+    }
+
     private mutating func appear(_ owner: Owner, _ now: Double) {
         zone = owner.zone
-        if show == nil { show = Show(seed: Int(now), isStill: owner.isStill) }
+        if show == nil {
+            guard !owner.around.isReading else { return }
+            show = Show(seed: Int(now), isStill: owner.isStill, memory: owner.around.memory ?? Show.Memory())
+            hasRecalled = owner.around.memory != nil
+        }
+        if !hasRecalled, let memory = owner.around.memory {
+            hasRecalled = true
+            show!.recall(memory)
+            // At once, or the next reply would still say what he knew without it.
+            keep()
+        }
         show!.isStill = owner.isStill
         let was = around
         around = owner.around
@@ -181,6 +223,7 @@ public struct PooStage: Sendable {
             let (hour, day) = clock(now)
             var opening = Show.Opening(name: owner.name, hour: hour, day: day)
             opening.isAlone = owner.isAlone
+            opening.isFirst = around.isFirst
             if around.isAsking { opening.asks = Self.question }
             act(now) { $0.open(at: $1, opening) }
             return
@@ -226,6 +269,20 @@ public struct PooStage: Sendable {
         }
         (state.spoken, state.thumps) = (show.spoken, show.thumps)
         state.next = show.isFastAsleep(at: t) ? nil : show.isQuiet(at: t) ? 1.0 / 15 : 0
+        // It was up for long enough to read.
+        if let special, show.special == nil {
+            (saidSpecial, self.special) = (special, nil)
+            keep(always: true)
+        }
+        if show.isQuiet(at: t) { keep() }
+    }
+
+    private mutating func keep(always: Bool = false) {
+        guard let show, always || kept != show.remembered else { return }
+        kept = show.remembered
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        keeps = (try? encoder.encode(Keeps(memory: show.memory, special: saidSpecial))).map { String(decoding: $0, as: UTF8.self) }
     }
 }
 
@@ -257,9 +314,10 @@ extension PooStage {
         }
     }
 
-    private struct Reply: Encodable { var state: State, words: [String] }
+    private struct Reply: Encodable { var state: State, words: [String], keeps: String? }
 
     /// Takes a message as JSON. The reply's JSON is his `state` and the frame's `words`, and its bytes are the frame's numbers.
+    /// `keeps` is in it when it's new, and each time he's shown, in case the page before this one missed it.
     public mutating func reply(to message: Data) throws -> Packet {
         let message = try JSONDecoder().decode(Message.self, from: message)
         var pen = Pen()
@@ -268,7 +326,9 @@ extension PooStage {
         } else if let happened = message.happened {
             hear(happened, now: message.now)
         }
-        return Packet(json: try JSONEncoder().encode(Reply(state: state, words: pen.words)), bytes: [pen.bytes])
+        let isNew = message.type == "show" || keeps != toldKeeps
+        toldKeeps = keeps
+        return Packet(json: try JSONEncoder().encode(Reply(state: state, words: pen.words, keeps: isNew ? keeps : nil)), bytes: [pen.bytes])
     }
 
     /// Writes a frame as 32-bit floats, the smallest byte first:

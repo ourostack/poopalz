@@ -53,4 +53,4 @@ val palDrawables = tasks.register<PalDrawables>("palDrawables") {
 androidComponents {
     onVariants { it.sources.res?.addGeneratedSourceDirectory(palDrawables, PalDrawables::made) }
 }
-dependencies { implementation("bot.ouro.ui:ouro-app:0.32.0") }
+dependencies { implementation("bot.ouro.ui:ouro-app:0.35.0") }
