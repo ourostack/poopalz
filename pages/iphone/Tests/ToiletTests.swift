@@ -37,7 +37,7 @@ import XCTest
         see(app.staticTexts["🙌 You"])
         press("Show older")
         press("React 🙌")
-        see(app.staticTexts["Couldn’t send that reaction"])
+        see(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Couldn’t send that reaction")).firstMatch)
         picture("signedin-failed-\(look)")
     }
 
