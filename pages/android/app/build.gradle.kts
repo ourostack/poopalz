@@ -5,10 +5,13 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+/** Where a crash is told. CrashTest builds with -PreportsTo, and hears it itself. */
+val reportsTo = providers.gradleProperty("reportsTo")
 // What a page needs in AndroidManifest.xml is a file of its own in src/main/manifests.
 androidComponents {
     onVariants { variant ->
         fileTree("src/main/manifests").files.sorted().forEach { variant.sources.manifests.addStaticManifestFile(it.path) }
+        if (reportsTo.isPresent) variant.sources.manifests.addStaticManifestFile("src/press/reports.xml")
     }
 }
 android {
@@ -20,13 +23,14 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1"
+        resValue("string", "reports_to", reportsTo.getOrElse("https://api.poopalz.com/v1/diagnostics"))
     }
     buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; resValues = true }
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/*.so" } }
     sourceSets { getByName("main") { assets.directories.add("../../parts") } }
     lint { checkReleaseBuilds = false }
@@ -53,4 +57,4 @@ val palDrawables = tasks.register<PalDrawables>("palDrawables") {
 androidComponents {
     onVariants { it.sources.res?.addGeneratedSourceDirectory(palDrawables, PalDrawables::made) }
 }
-dependencies { implementation("bot.ouro.ui:ouro-app:0.35.0") }
+dependencies { implementation("bot.ouro.ui:ouro-app:0.37.0") }

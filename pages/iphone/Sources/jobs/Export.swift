@@ -11,6 +11,7 @@ import UIKit
         case "times": return times((input["at"]?.array ?? []).compactMap(\.number))
         case "csv": try share(Data((input["text"]?.string ?? "").utf8), as: input["name"]?.string)
         case "pdf": try share(pdf(input), as: input["name"]?.string)
+        case "forget": forget()
         default: throw OuroAppFailure.unsupported
         }
         return .null

@@ -9,13 +9,25 @@ import androidx.activity.enableEdgeToEdge
 import bot.ouro.ui.app.OuroApp
 import bot.ouro.ui.app.OuroAppScreen
 import bot.ouro.ui.app.OuroBrain
+import bot.ouro.ui.app.OuroCrashReports
 import bot.ouro.ui.app.OuroPacket
 import bot.ouro.ui.hx.OuroTheme
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class PagesApp : Application() {
-    val pages by lazy { OuroApp(this, parts = appParts(this), jobs = appJobs(this), onProblem = { Log.e("PAGES", "problem $it") }) { SwiftBrain() } }
+    lateinit var pages: OuroApp
+        private set
+
+    /** Made here, and not when its first page opens, so a crash before then is reported too. */
+    override fun onCreate() {
+        super.onCreate()
+        pages = OuroApp(
+            this, parts = appParts(this), jobs = appJobs(this), onProblem = { Log.e("PAGES", "problem $it") },
+            // The setting is the switch in Settings.swift.
+            crashReports = OuroCrashReports(getString(R.string.reports_to), "poopalz.countingOff"),
+        ) { SwiftBrain() }
+    }
 }
 
 class PagesActivity : ComponentActivity() {

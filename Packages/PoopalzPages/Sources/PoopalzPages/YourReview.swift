@@ -7,22 +7,52 @@ import PoopalzRules
 
 /// Your review: your year or your month, a card at a time. You can share any card but where you went, which is only for you.
 struct YourReview: Page {
-    private let review: Review
+    /// What it shows with nobody signed in.
+    private let madeUp: Review
+    private var yours = YourLog()
+    private var clock = DeviceClock()
+    /// The one that's due from their own log, or nil inside when none is. Nil until it's counted, which needs the device's clock.
+    /// It stays while the page is open, so a review that ends at midnight doesn't go while they're looking.
+    private var counted: Review??
 
-    init(given: Value, now: Date) { review = Review(given) ?? .madeUp }
+    /// `given` is a made-up review, for when nobody is signed in. Without one it has its own.
+    init(given: Value, now: Date) { madeUp = Review(given) ?? .madeUp }
 
-    mutating func hear(_ event: Event, now: Date) -> Job? { nil }
+    mutating func hear(_ event: Event, now: Date) -> Job? { event.name == "shown" ? yours.shown() : nil }
+
+    mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        guard YourLog.isMine(id) else {
+            clock.answer(id, outcome)
+            counted = yours.log.map { Review.due($0, asOf: now, by: clock) }
+            return nil
+        }
+        let next = yours.answer(id, outcome)
+        // Somebody else has signed in, or they signed out.
+        if yours.log == nil { counted = nil }
+        return next ?? yours.log.map { clock.ask(about: $0.entries.map(\.at) + [now]) }
+    }
 
     func page(now: Date) -> Node {
-        Node("Stack", "review", ["gap": "medium"], [
-            Node("Heading", "review-title", ["text": "Your \(review.name)", "level": 1]),
-            cards,
+        let review = yours.state == .nobody ? madeUp : counted ?? nil
+        return Node("Stack", "review", ["gap": "medium"], [
+            Node("Heading", "review-title", ["text": "Your \(review?.name ?? "review")", "level": 1]),
+        ] + (review.map { [cards($0)] } ?? without) + [
             Node("Screen.Button", "back", ["label": "Close", "variant": "plain"]),
         ])
     }
 
-    private var cards: Node {
-        let cards = review.cards(time: clock(review.hour), weight: review.weight(grams(review.grams)))
+    /// Why there's none to show. Never a made-up one, when somebody is signed in.
+    private var without: [Node] {
+        if counted != nil {
+            return [Node("Text", "review-none", ["text": "There isn’t one right now. Your year comes in the middle of December, and a month in the first ten days of the next. Each needs at least \(Review.fewest) poos.", "tone": "muted"])]
+        }
+        guard yours.state == .unread else { return [] }
+        return [Node("Alert", "review-unread", ["title": "Your log can’t be read right now.", "text": "Nothing in it has been changed. Close this and try again.", "tone": "warning"])]
+    }
+
+    private func cards(_ review: Review) -> Node {
+        // The hour and its AM stay on one line.
+        let cards = review.cards(time: clock.time(hour: review.hour, minute: 0).replacing(" ", with: "\u{A0}"), weight: review.weight(grams(review.grams)))
         var props: [String: Prop] = [
             "label": "Your \(review.name), in cards", "marks": .list(cards.map(\.emoji)), "titles": .list(cards.map(\.title)), "words": .list(cards.map(\.words)),
             "fills": .list(zip(cards, Self.rows).map { hex($1) }), "footer": "\(review.name) on Poopalz", "share": "Share this one", "picture": "My \(review.name) on Poopalz",
@@ -47,13 +77,22 @@ private func poos(_ count: Int) -> String { count == 1 ? "1 poo" : "\(count) poo
 
 private func grams(_ grams: Double) -> String { "\(grouped(grams))\u{A0}g" }
 
-/// Such as "8:00 AM".
-private func clock(_ hour: Int) -> String { "\(hour % 12 == 0 ? 12 : hour % 12):00\u{A0}\(hour < 12 ? "AM" : "PM")" }
-
 /// To the nearest whole one, such as "1,234".
 private func grouped(_ number: Double) -> String {
     let digits = Array(String(Int(number.rounded(.toNearestOrEven))))
     return String(digits.indices.flatMap { $0 > 0 && (digits.count - $0) % 3 == 0 ? [",", digits[$0]] : [digits[$0]] })
+}
+
+extension Review {
+    /// The one to show now from somebody's own log, by their device's clock, in the iPhone app's words.
+    static func due(_ log: GutLog, asOf now: Date, by clock: DeviceClock) -> Review? {
+        due(clock.asUTC(log), asOf: clock.asUTC(now), calendar: DeviceClock.calendar) { within, isYear in
+            let parts = DeviceClock.calendar.dateComponents([.year, .month], from: within)
+            return isYear ? "\(parts.year ?? 0)" : months[(parts.month ?? 1) - 1]
+        }
+    }
+
+    private static let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 }
 
 private extension Review {

@@ -3,6 +3,7 @@ import FoundationEssentials
 #else
 import Foundation
 #endif
+import PoopalzRules
 
 /// How the device's own clock reads, in the iPhone app's words. Shared code has no time zones on every platform, so it asks the
 /// device with the job `Export` describes, each time a page is shown and for each new time on it.
@@ -14,6 +15,8 @@ struct DeviceClock {
     private var count = 0
     /// It has answered, or said it can't. Until then, a day could be the wrong one.
     private(set) var isKnown = false
+
+    static func isMine(_ id: String) -> Bool { id.hasPrefix("clock-") }
 
     mutating func ask(about dates: [Date]) -> Job {
         count += 1
@@ -58,6 +61,17 @@ struct DeviceClock {
     /// The day it was, counted from 1 January 1970.
     func day(of date: Date) -> Int { Int((local(date) / 86_400).rounded(.down)) }
 
+    /// The time whose UTC reading is what the device's clock said then, for rules that count with a UTC calendar.
+    func asUTC(_ date: Date) -> Date { Date(timeIntervalSince1970: local(date)) }
+
+    func asUTC(_ log: GutLog) -> GutLog {
+        GutLog(entries: log.entries.map { entry in
+            var entry = entry
+            entry.at = asUTC(entry.at)
+            return entry
+        })
+    }
+
     /// When the day after this one begins.
     func midnight(after date: Date) -> Date {
         let asItIs = date.addingTimeInterval(Double(day(of: date) + 1) * 86_400 - local(date))
@@ -76,7 +90,11 @@ struct DeviceClock {
     /// Such as "6:25 AM", or "06:25" on a clock without them.
     func time(of date: Date) -> String {
         let minute = Int((local(date) / 60).rounded(.down)) - day(of: date) * 1440
-        let hour = minute / 60, past = minute % 60 < 10 ? "0\(minute % 60)" : "\(minute % 60)"
+        return time(hour: minute / 60, minute: minute % 60)
+    }
+
+    func time(hour: Int, minute: Int) -> String {
+        let past = minute < 10 ? "0\(minute)" : "\(minute)"
         guard hasAMAndPM else { return "\(hour < 10 ? "0" : "")\(hour):\(past)" }
         return "\((hour + 11) % 12 + 1):\(past) \(hour < 12 ? "AM" : "PM")"
     }
@@ -93,7 +111,7 @@ struct DeviceClock {
         }
     }
 
-    private static let calendar: Calendar = {
+    static let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         return calendar

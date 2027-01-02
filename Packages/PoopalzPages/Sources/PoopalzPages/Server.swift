@@ -42,6 +42,12 @@ extension Outcome {
         return try? decoder.decode(type, from: reply.body)
     }
 
+    var isDone: Bool { reply.map { 200..<300 ~= $0.status } ?? false }
+
+    /// Our server doesn't know whose token that was: they signed out elsewhere, or the account is gone. Only for what was asked
+    /// with one, because it also says this of a wrong code.
+    var isSignedOut: Bool { reply?.status == 401 }
+
     var refusal: Refusal? { reply.flatMap { try? JSONDecoder().decode(Refused.self, from: $0.body) }?.error }
 
     /// Whether asking the same again may go better, because nobody said no for good.

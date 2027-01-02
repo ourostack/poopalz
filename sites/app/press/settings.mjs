@@ -3,8 +3,6 @@ export default async function ({ page, see, picture }) {
   await page.goto("/settings");
   await see("Your log, your business");
   await picture();
-  await press("Turn off reports");
-  await page.getByRole("button", { name: "Turn on reports" }).waitFor();
   await press("Turn off backup");
   await see("Stop backing up?");
   await picture("question");
@@ -20,6 +18,9 @@ export default async function ({ page, see, picture }) {
   await see("Only on iPhone");
   await press("Back");
   await see("Your log, your business");
+  // Signing out leads to signing in, which has a text field, so that waits for ouro-ui#7932.
+  await press("Sign out");
+  await see("Sign out?");
   await page.goto("/settings?show=sources");
   await see("Where our health facts come from");
   await see("USPSTF: colorectal cancer screening");

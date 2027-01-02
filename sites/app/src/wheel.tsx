@@ -233,5 +233,6 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
       )}
     </div>
   );
-  return owner === undefined ? wheel : <div><Bubble poo={poo} />{wheel}</div>;
+  // On its own, so what he says stays over the wheel but goes under the page's bar.
+  return owner === undefined ? wheel : <div className="isolate"><Bubble poo={poo} />{wheel}</div>;
 }

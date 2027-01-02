@@ -7,6 +7,9 @@ import PoopalzRules
 
 /// First run: you say hi, sign in, pick a name and bring a pal. Somebody coming back only signs in.
 ///
+/// Whoever signed in and closed the app before the end comes back to bringing a pal, as in the iPhone app (`again`). Signing out
+/// leads to signing in (`signIn`).
+///
 /// `/hello?invite=CODE` is a pal's invite. `/hello?step=` shows one step with made-up people: `invited`, `dead`, `name` or `pal`.
 struct FirstRun: Page {
     private enum Step {
@@ -65,8 +68,17 @@ struct FirstRun: Page {
     private var asked: [String: Asked] = [:]
     private var jobs = 0
     private var focus: String?, say: String?, next: Go?
+    /// Where to go once this phone has kept that first run is over.
+    private var after: Go?
+    private var isOver = false
+    private var saves = Saves(id: "hello-kept")
+    /// They signed in before the app was closed, and the phone hasn't said with which token yet.
+    private var isUnread = false
 
-    init(given: Value, now: Date) {}
+    init(given: Value, now: Date) {
+        if given["signIn"]?.flag == true { step = .signIn }
+        if given["again"]?.flag == true { (step, isUnread) = (.pal, true) }
+    }
 
     // MARK: What happens
 
@@ -88,7 +100,13 @@ struct FirstRun: Page {
             pingsAreOld = false
             job = pushAsking.shown()
         }
-        if step == .comingIn, !pingsAreOld, !pushAsking.isLooking, pingsQuestion == nil { next = .to("drop") }
+        if step == .comingIn, !pingsAreOld, !pushAsking.isLooking, pingsQuestion == nil { after = .to("drop") }
+        if after != nil, !isOver, signIn.token != nil {
+            isOver = true
+            saves.add([.save(setting: SavedAccount.onboarded, .flag(true))])
+        }
+        if job == nil { job = saves.next() }
+        if let go = after, saves.isDone { (next, after) = (go, nil) }
         return job
     }
 
@@ -122,7 +140,7 @@ struct FirstRun: Page {
             guard saidYesTo == nil, let question = pushAsking.question else { return nil }
             if !isAlone { saidYesTo = question }
             return pushAsking.answered(true)
-        case ("press", "pings-no"):
+        case ("press", "pings-no"), ("press", "pings-got-it"):
             saidYesTo = nil
             if !isAlone { goOn() }
             return pushAsking.answered(false)
@@ -139,6 +157,8 @@ struct FirstRun: Page {
     }
 
     private mutating func answered(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        if id == saves.id { return saves.answered() }
+        if id == Self.tokenJob { return cameAgain(outcome) }
         if PushAsking.isMine(id) {
             if PushAsking.isAnswer(id), saidYesTo != nil {
                 saidYesTo = nil
@@ -148,6 +168,10 @@ struct FirstRun: Page {
         }
         guard let asked = asked.removeValue(forKey: id) else {
             return step == .signIn ? signInCame(to: signIn.answer(id, outcome, now: now)) : nil
+        }
+        if signIn.token != nil, outcome.isSignedOut {
+            next = Leaving.go(.ended)
+            return nil
         }
         switch asked {
         case .inviter(let code, let pasted):
@@ -185,7 +209,9 @@ struct FirstRun: Page {
             }
             return letIn()
         case .findable:
-            isStillHidden = outcome.mayPass && outcome.read(Findable.self)?.findable != true
+            let me = outcome.read(Value.self)
+            isStillHidden = outcome.mayPass && me?["findable"]?.flag != true
+            if !isStillHidden, let me, let id = me["id"]?.text { saves.add([.delete(setting: SavedAccount.findableToSend(id))] + SavedAccount.account(me)) }
             return claim() ?? letIn()
         case .pals(let news):
             guard news == happened, let list = outcome.read(Pals.self) else { return nil }
@@ -213,6 +239,19 @@ struct FirstRun: Page {
         return nil
     }
 
+    /// With no token, our server can't know them, as when the app was closed halfway through signing out.
+    private mutating func cameAgain(_ outcome: Outcome) -> Job? {
+        guard isUnread else { return nil }
+        guard let token = outcome.kept.flatMap({ String(data: $0, encoding: .utf8) }) else {
+            next = outcome.isNotThere ? Leaving.go(.ended) : .start("drop")
+            return nil
+        }
+        (signIn, isUnread) = (.again(token: token), false)
+        return claim() ?? look()
+    }
+
+    private static let tokenJob = "hello-token"
+
     private mutating func shown(_ said: Value, now: Date) -> Job? {
         if let link = said["invite"]?.text {
             if isMadeUp { self = FirstRun(given: .nothing, now: now) }
@@ -229,6 +268,7 @@ struct FirstRun: Page {
             makeUp(step)
             return nil
         }
+        if isUnread { return Job(id: Self.tokenJob, work: .read(key: SavedAccount.token)) }
         if isStillHidden { return findable() }
         switch step {
         case .hello:
@@ -279,7 +319,7 @@ struct FirstRun: Page {
 
     /// Past the last question here. Somebody coming back goes by themselves when there's nothing to ask.
     private mutating func goOn() {
-        if step == .pal { next = .open("pooping", given: .fields(["firstRun": .flag(true)])) }
+        if step == .pal { after = .open("pooping", given: .fields(["firstRun": .flag(true)])) }
     }
 
     private mutating func bringAPal() -> Job? {
@@ -357,7 +397,7 @@ struct FirstRun: Page {
     }
 
     private var isAlone: Bool { step == .pal && pals.isEmpty }
-    private var pingsQuestion: String? { saidYesTo ?? pushAsking.question }
+    private var pingsQuestion: String? { saidYesTo ?? pushAsking.question ?? pushAsking.homeScreenQuestion }
     private func isAsking(_ what: (Asked) -> Bool) -> Bool { asked.values.contains(where: what) }
     private var isLookingAtPasted: Bool { isAsking { if case .inviter(let code, true) = $0 { code == lookingAt } else { false } } }
     private var isClaiming: Bool { isAsking { if case .claim = $0 { true } else { false } } }
@@ -458,7 +498,7 @@ struct FirstRun: Page {
             words("pal-later", isWaiting ? "You'll find who you asked in My Pals." : "You can invite pals any time."),
         ]
         return [heading("pal-title", isWaiting ? "You've asked" : "Who's your number two?")]
-            + (pushAsking.question.map { [pingsCard($0)] } ?? [])
+            + (pingsQuestion.map { [pingsCard($0)] } ?? [])
             + invites
             + [words("pal-words", isWaiting ? "Here's where everyone's at." : "One pal is all you need. Pick someone who'll laugh.")]
             + problem
@@ -479,7 +519,8 @@ struct FirstRun: Page {
 
     /// "Not now" stays while the phone asks its own question, because a browser's can stay up for good.
     private var pingsAnswers: [Node] {
-        [
+        guard pushAsking.homeScreenQuestion == nil else { return [homeScreen, button("pings-got-it", "Got it", "solid")] }
+        return [
             words("pings-words", "We'll only ping you when a pal drops one, reacts or joins you. Never ads, never your health details."),
             Node("Stack", "pings-answers", ["gap": "small"], [
                 Node("Screen.Button", "pings-yes", ["label": "Yes, ping me", "size": "lg", "busy": .flag(saidYesTo != nil)]),
@@ -488,9 +529,17 @@ struct FirstRun: Page {
         ]
     }
 
+    private var homeScreen: Node {
+        words("pings-words", "On an iPhone or iPad, pings only come once Poopalz is on your Home Screen. Tap Share, which can be in the menu by the address bar, then Add to Home Screen, and open it from there. You'll sign in once more.")
+    }
+
     private func pingsCard(_ question: String) -> Node {
-        Node("Card", "pings", [:], [
-            heading("pings-question", question, level: 3),
+        let title = heading("pings-question", question, level: 3)
+        guard pushAsking.homeScreenQuestion == nil else {
+            return Node("Card", "pings", [:], [title, homeScreen, Node("Screen.Button", "pings-got-it", ["label": "Got it", "variant": "soft"])])
+        }
+        return Node("Card", "pings", [:], [
+            title,
             words("pings-words", "Only ever about your pals. Never ads."),
             Node("Stack", "pings-answers", ["direction": "horizontal", "gap": "small"], [
                 Node("Screen.Button", "pings-yes", ["label": "Yes, ping me"]),

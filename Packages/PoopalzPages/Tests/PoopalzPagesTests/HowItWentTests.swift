@@ -187,11 +187,27 @@ import Testing
         #expect(part("how-unsaved", page) == nil && phone.settings["poopalz.toShow.sam"] == .list(["mine"]))
     }
 
+    @Test func aNewTimeIsSavedAndOwedToPals() {
+        let mine = real()
+        var phone = FakePhone("sam", GutLog(entries: [mine])), page = open(mine)
+        serve(page.hear(Event(id: "", name: "shown"), now: now), &page, &phone)
+        #expect(words("how-when-words", page) == "Today, 7:54 AM" && part("how-hour-back", page) == nil)
+        for id in ["how-move", "how-hour-back"] { serve(page.hear(Event(id: id, name: "press"), now: now), &page, &phone) }
+        let saved = phone.log()?.entries.first
+        #expect(saved?.at == mine.at.addingTimeInterval(-3600) && saved?.movedAt != nil)
+        #expect(phone.settings["poopalz.toMove.sam"] == .list([.text(mine.id.uuidString)]) && phone.settings["poopalz.toShow.sam"] == nil)
+        #expect(words("how-when-words", page) == "Today, 6:54 AM" && page.takeSay() == "Today, 6:54 AM")
+        // Never in the future, and not asked right after a poo.
+        for _ in 0..<2 { serve(page.hear(Event(id: "how-hour-on", name: "press"), now: now), &page, &phone) }
+        #expect(phone.log()?.entries.first?.at == now && part("how-hour-on", page)?.props["disabled"] == .flag(true))
+        #expect(part("how-when", made()) == nil)
+    }
+
     private func real() -> GutLogEntry { GutLogEntry(type: .goodOl, at: now.addingTimeInterval(-360), dropID: "mine") }
     private func open(_ entry: GutLogEntry) -> HowItWent { HowItWent(given: .fields(["entry": .text(entry.id.uuidString), "asking": .flag(false)]), now: now) }
     private func serve(_ job: Job?, _ page: inout HowItWent, _ phone: inout FakePhone) {
         var next = job
-        while let job = next { next = page.answer(job.id, phone.answer(job)!, now: now) }
+        while let job = next { next = page.answer(job.id, phone.answer(job) ?? .failed("unsupported"), now: now) }
     }
 
     private func made(asking: Bool = true, earned: [Badge] = [], shown: Set<String> = [], missed: Set<String> = [], dropID: String? = "d", _ change: (inout GutLogEntry) -> Void = { _ in }) -> HowItWent {
