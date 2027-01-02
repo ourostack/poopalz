@@ -10,7 +10,8 @@ import XCTest
         app.launch()
         app.open(URL(string: "poopalz-pages://open/toilet")!)
         see(app.staticTexts["🙌 Maya"])
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "dropped a stanky one · [67] minutes ago")).firstMatch.exists)
+        // The iPhone kit says a row's title and the line under it as one.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Felix.*dropped a stanky one · [67] minutes ago")).firstMatch.exists)
         see(app.staticTexts["“Open a window. Open them all.”"])
         picture(look)
         press("React 🙌")
