@@ -30,7 +30,7 @@ import XCTest
         app.activate()
         XCTAssertTrue(newest.waitForExistence(timeout: 30), "it doesn't come back")
         newest.tap()
-        XCTAssertTrue(app.staticTexts["Open a window. Open them all."].waitForExistence(timeout: 30), "the feed doesn't show")
+        XCTAssertTrue(app.staticTexts["“Open a window. Open them all.”"].waitForExistence(timeout: 30), "the feed doesn't show")
         try hinge.shot("feed-shut")
     }
 }

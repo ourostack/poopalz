@@ -10,7 +10,12 @@ on:
       - .github/workflows/pages-duo.yml
       - pages/iphone/Duo/**
       - pages/iphone/project.yml
+      - pages/iphone/Sources/Wheel*.swift
+      - pages/iphone/Tests/Fresh.swift
       - Packages/PoopalzPages/Sources/PoopalzPages/Wheel.swift
+      - Packages/PoopalzPages/Sources/PoopalzPages/PalNews.swift
+      - Packages/PoopalzPages/Sources/PoopalzPages/Toilet.swift
+      - Packages/PoopalzPages/Sources/PoopalzPages/Frame.swift
 
 permissions:
   contents: read

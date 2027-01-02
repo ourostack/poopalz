@@ -6,7 +6,7 @@ import Foundation
 import PoopalzRules
 
 /// Which of your pals have been lately, for your poo to tell you about. `YouAndPals` says who you are, and this asks our server
-/// once for each time the page comes up, after everything else.
+/// once for each time the page comes up, after everything else, and again when a page calls `shown` for another look.
 struct PalNews {
     /// Newest first, one for each pal.
     private(set) var latest: [FeedItem] = []

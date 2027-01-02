@@ -15,6 +15,7 @@ struct Wheel: Page {
     /// Who is signed in, in place of the made-up ones.
     private var mine = YouAndPals()
     private var news = PalNews()
+    private var clock = DeviceClock()
     var isFoldedShut = false
     /// The top of the made-up Toilet.
     private var madeUpNewest: FeedItem?
@@ -188,6 +189,10 @@ struct Wheel: Page {
         if PalNews.isMine(id) {
             news.answer(id, outcome)
             if news.isSignedOut { go = Leaving.go(.ended) }
+            return isFoldedShut && news.newest != nil ? clock.ask(about: [now]) : nil
+        }
+        if DeviceClock.isMine(id) {
+            clock.answer(id, outcome)
             return nil
         }
         guard let kept = Kept(rawValue: id) else { return pushAsking.answer(id, outcome) ?? fetch() }
@@ -288,9 +293,9 @@ struct Wheel: Page {
     }
 
     /// For a glance at a shut iPhone Duo. An idea and the question about pings come before it, and so does how yours was, unless
-    /// a pal has been since.
+    /// a pal has been since. A made-up one waits until it's known that nobody is signed in.
     private func newestDrop(now: Date) -> FeedItem? {
-        guard isFoldedShut, idea == nil, pushAsking.question == nil, !mine.isReading, let newest = who == .nobody ? madeUpNewest : news.newest else { return nil }
+        guard isFoldedShut, idea == nil, pushAsking.question == nil, let newest = who == .nobody ? (mine.isReading ? nil : madeUpNewest) : news.newest else { return nil }
         if let asked = asks(now: now), newest.mine || newest.at <= asked { return nil }
         return newest
     }
@@ -331,7 +336,9 @@ struct Wheel: Page {
 
     /// Right under the wheel, because a shut Duo has no room for the end of the page.
     private func newestLine(_ item: FeedItem, now: Date) -> Node {
-        button("drop-newest", "\(item.mine ? "You" : item.from.name) dropped \(item.type.one) · \(timeAgo(item.at, now: now, calendar: Self.calendar))", ["variant": "plain", "size": "sm"])
+        var calendar = DeviceClock.calendar
+        calendar.timeZone = TimeZone(secondsFromGMT: Int(clock.minutes(at: now) * 60)) ?? .gmt
+        return button("drop-newest", "\(item.mine ? "You" : item.from.name) dropped \(item.type.one) · \(timeAgo(item.at, now: now, calendar: calendar))", ["variant": "plain", "size": "sm"])
     }
 
     /// Made-up ones, for a link to show, until pages read the real ideas.
@@ -344,12 +351,8 @@ struct Wheel: Page {
         }
     }
 
-    /// From a day on, days turn over in UTC for now, as in `Toilet`.
-    private static let calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        return calendar
-    }()
+    /// Under a day, no calendar's days come into it.
+    private static let calendar = Calendar(identifier: .gregorian)
 
     /// With one pal there's nobody else to pick, unless the ones you picked have gone.
     private var canChoose: Bool { pals.count > 1 || !pals.isEmpty && (told.isEmpty || !knowsAll) }

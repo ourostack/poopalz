@@ -641,8 +641,27 @@ import Testing
         // What it had stays when there's no signal.
         serve(folded(&wheel), &wheel, &phone)
         #expect(said("drop-newest", wheel) != nil)
+        // Nor does it go and come back as the app comes to the front.
+        let again = shown(&wheel)
+        #expect(said("drop-newest", wheel) != nil)
+        serve(again, &wheel, &phone, server: kimAndLee)
+        // Somebody else has signed in since.
+        phone[SavedAccount.account] = .nothing
+        serve(shown(&wheel), &wheel, &phone)
+        #expect(said("drop-newest", wheel)?.hasPrefix("Kim") != true)
         wheel.isFoldedShut = false
         #expect(folded(&wheel) == nil)
+    }
+
+    /// 34 hours before 8 in the morning in UTC is two days ago there, and yesterday twelve hours ahead.
+    @Test func itsDaysAreThePhones() {
+        for (ahead, words) in [(0.0, "2 days ago"), (720, "yesterday")] {
+            var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+            phone["ahead"] = .number(ahead)
+            wheel.isFoldedShut = true
+            serve(shown(&wheel), &wheel, &phone, server: kimAndLee, feed: feed(item("kim", 34 * 60, kind: "brick")))
+            #expect(said("drop-newest", wheel) == "Kim dropped a brick · \(words)")
+        }
     }
 
     /// An idea and the question about pings come first, and how yours was unless a pal has been since.
@@ -694,12 +713,16 @@ import Testing
             if case .ask("request", let input, _) = job.work {
                 if holds { return job }
                 let isFeed = input["url"] == "https://api.poopalz.com/v1/feed?limit=30"
-                #expect((isFeed || input["url"] == "https://api.poopalz.com/v1/pals") && input["headers"]?["authorization"] == "Bearer t0ken")
+                #expect((isFeed || input["url"] == "https://api.poopalz.com/v1/pals") && input["headers"]?["authorization"] == "Bearer t0ken" && input["headers"]?["x-poopalz-kinds"] == "any")
                 next = wheel.answer(job.id, (isFeed ? feed : server).map(answered) ?? .failed("offline"), now: now)
                 continue
             }
             if case .ask("key-read", let input, _) = job.work, let token = phone[input["key"]?.text ?? ""]?.text {
                 next = wheel.answer(job.id, .value(.number(0), bytes: [Data(token.utf8)]), now: now)
+                continue
+            }
+            if case .ask("App.Export", let input, _) = job.work, let times = input["at"]?.list {
+                next = wheel.answer(job.id, phone["ahead"].map { ahead in .value(.fields(["minutes": .list(times.map { _ in ahead })]), bytes: []) } ?? .failed("unsupported"), now: now)
                 continue
             }
             if case .ask("App.Pings", _, _) = job.work {
