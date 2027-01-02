@@ -104,6 +104,11 @@ struct Wheel: Page {
             outgoing.errand(id, event.value)
             return next(now)
         case ("news", _):
+            let deleted = Deletes.keys(in: event.value)
+            if !deleted.isEmpty {
+                outgoing.forget(deleted)
+                return next(now)
+            }
             guard let drop = event.value["drop"]?.text, let kind = event.value["kind"]?.text.flatMap(PooType.init(rawValue:)) else { break }
             outgoing.land(drop, as: kind, says: outgoing.canLand(drop) ? Says(line: nextLine(for: kind)) : Says(), now: now)
             return next(now)

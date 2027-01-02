@@ -61,6 +61,8 @@ struct Outgoing {
     private var turned: [String: (own: OutboxDrop, at: Date)] = [:]
     private var clock = DeviceClock()
     private var timed: Set<Date> = []
+    /// Deleted on another page, so they never go, also when the file still has them as it's read.
+    private var deleted: Set<String> = []
     private var errands: [(id: String, value: Value)] = []
     private var errandsDone: [String] = []
     private var news: [Value] = []
@@ -114,6 +116,14 @@ struct Outgoing {
 
     /// Whether our server could be reached for something else.
     mutating func reached(_ isReached: Bool) { isOffline = !isReached }
+
+    /// The page that deleted them takes them out of the file too, but this has its own copy of it.
+    mutating func forget(_ keys: [String]) {
+        deleted.formUnion(keys)
+        for path in shelves.keys where shelves[path]?.box.items.contains(where: { deleted.contains($0.id) }) == true {
+            shelves[path]?.change { box in for key in keys { box.remove(key) } }
+        }
+    }
 
     private mutating func tryAll() { pass = box.items.map(\.id) }
 
@@ -258,7 +268,7 @@ struct Outgoing {
             case .value(let value, let bytes):
                 let place = value.number.flatMap { Int(exactly: $0) } ?? -1
                 let before = bytes.indices.contains(place) ? (try? JSONDecoder.poopalz.decode(Outbox.self, from: bytes[place]))?.items ?? [] : []
-                shelf.box = Outbox(items: before.filter { item in !shelf.box.items.contains { $0.id == item.id } } + shelf.box.items)
+                shelf.box = Outbox(items: before.filter { item in !deleted.contains(item.id) && !shelf.box.items.contains { $0.id == item.id } } + shelf.box.items)
                 shelf.isRead = true
             case .failed("missing"), .failed("damaged"), .failed("unsupported"): shelf.isRead = true
             default: shelf.isStuck = true

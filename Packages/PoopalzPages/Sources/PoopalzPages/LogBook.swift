@@ -43,10 +43,11 @@ struct LogBook: Page {
         case ("returned", "how"):
             guard let id = opened else { break }
             (opened, focus) = (nil, Self.id(id))
+            let isDeleted = event.value["deleted"]?.flag == true
+            if isDeleted { (focus, say) = ("log-add", "Deleted from your log.") }
             guard isMadeUp else { return yours.shown() }
-            if event.value["deleted"]?.flag == true {
+            if isDeleted {
                 madeUp?.remove(id, now: now)
-                (focus, say) = ("log-add", "Deleted from your log.")
             } else if let changed = event.value["entry"].flatMap({ try? JSONDecoder.poopalz.decode(GutLogEntry.self, from: JSONEncoder().encode($0)) }), changed.id == id {
                 // Its new time puts it in its place first.
                 madeUp?.move(id, to: changed.at, now: now)

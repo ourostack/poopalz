@@ -21,6 +21,12 @@ struct HowItWent: Page {
     /// What it had when the page opened that isn't asked any more, so it can still be taken off.
     private var old: (notices: [GutNotice], foods: [Food])?
     private var isDeleting = false
+    /// How far a real one's delete has got, one job at a time. Its log entry goes last, so until then you can try again.
+    private enum Going { case outbox, list, listed, unsent, picture, log }
+    private var going: Going?
+    /// What its drops are called on our server and in the outbox, and the outbox without them.
+    private var keys: [String] = [], outbox: Outbox?
+    private var isStuck = false
     private var isUnsaved = false
     /// Done was pressed while a change was on its way to the phone.
     private var isClosing = false
@@ -89,9 +95,16 @@ struct HowItWent: Page {
             madeUp?.setBowl(Set(picked), now: now)
             show(Set(picked), now: now)
         case ("press", "how-move"): (isMoving, focus) = (true, "how-day-back")
-        case ("press", "how-delete"): if madeUp != nil { (isDeleting, focus, say) = (true, "how-delete-no", "Delete this poo? \(whatGoes)") }
-        case ("press", "how-delete-no"): (isDeleting, focus) = (false, "how-delete")
-        case ("press", "how-delete-yes"): if isDeleting { go = .back(said: .fields(["deleted": .flag(true)])) }
+        case ("press", "how-delete"): (isDeleting, isStuck, focus, say) = (true, false, "how-delete-no", "Delete this poo? \(whatGoes)")
+        case ("press", "how-delete-no"): if going == nil { (isDeleting, focus) = (false, "how-delete") }
+        case ("press", "how-delete-yes"):
+            guard isDeleting, going == nil, let entry else { break }
+            guard madeUp == nil else {
+                go = Self.deleted
+                break
+            }
+            (isStuck, keys, outbox) = (false, entry.drops.sorted(), nil)
+            return delete(.outbox, "file-read", ["path": .text(outboxFile)])
         case ("press", let id):
             guard let entry else { break }
             if !asking, let time = when.time(after: id, from: entry.at, now: now) { return move(to: time, now: now) }
@@ -158,8 +171,62 @@ struct HowItWent: Page {
         return nil
     }
 
+    // MARK: Deleting a real one
+
+    private static let deleted = Go.back(said: .fields(["deleted": .flag(true)]))
+    private var outboxFile: String { "outbox-\(yours.id ?? "").json" }
+    private var toDelete: [String: Value] { ["key": .text(Deletes.list(of: yours.id ?? ""))] }
+
+    private mutating func delete(_ step: Going, _ kind: String, _ input: [String: Value], bytes: [Data] = []) -> Job {
+        going = step
+        return Job(id: "how-going", work: .ask(kind: kind, input: .fields(input), bytes: bytes))
+    }
+
+    /// As `deletePoo` in `AppModel.swift`: what its pals have or may still get is noted first, for `Deletes` to tell the server.
+    private mutating func delete(after step: Going, _ outcome: Outcome, now: Date) -> Job? {
+        let hasWorked = if case .value = outcome { true } else { false }
+        switch step {
+        case .outbox:
+            guard outcome.kept != nil || outcome.isNotThere else { return stuck(now: now) }
+            if var box = outcome.kept.flatMap({ try? JSONDecoder.poopalz.decode(Outbox.self, from: $0) }) {
+                // A try may have got there unheard, so the server hears of these too.
+                let waiting = box.items.filter { $0.logEntry == id }.map(\.id)
+                if !waiting.isEmpty {
+                    for key in waiting { box.remove(key) }
+                    (keys, outbox) = (keys + waiting, box)
+                }
+            }
+            return keys.isEmpty ? deletePicture() : delete(.list, "setting-read", toDelete)
+        case .list:
+            guard hasWorked || outcome == .failed("missing") else { return stuck(now: now) }
+            let before = if case .value(let value, _) = outcome { value.list ?? [] } else { [Value]() }
+            return delete(.listed, "setting-write", toDelete.merging(["value": .list(before + keys.map { .text($0) }.filter { !before.contains($0) })]) { $1 })
+        case .listed:
+            guard hasWorked else { return stuck(now: now) }
+            news = .fields([Deletes.news: .list(keys.map { .text($0) })])
+            guard let bytes = outbox.flatMap({ try? JSONEncoder.poopalz.encode($0) }) else { return deletePicture() }
+            return delete(.unsent, "file-write", ["path": .text(outboxFile), "bytes": .number(0)], bytes: [bytes])
+        case .unsent: return deletePicture()
+        case .picture:
+            going = .log
+            let id = id
+            return yours.change { $0.remove(id, now: now) } ?? next(now: now)
+        case .log: return nil
+        }
+    }
+
+    private mutating func deletePicture() -> Job { delete(.picture, "file-delete", ["path": .text("pictures/\(id.uuidString).jpg")]) }
+
+    private mutating func stuck(now: Date) -> Job? {
+        (going, isStuck, isClosing, say) = (nil, true, false, "Not deleted. \(Self.notDeleted)")
+        return next(now: now)
+    }
+
+    private static let notDeleted = "Your phone couldn’t do that just now. Try again."
+
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
         switch id {
+        case "how-going": return going.flatMap { delete(after: $0, outcome, now: now) }
         case "how-owed":
             guard let queueing else { return nil }
             var all: [Value]? = if case .value(let value, _) = outcome { value.list ?? [] } else { outcome == .failed("missing") ? [] : nil }
@@ -190,13 +257,13 @@ struct HowItWent: Page {
     /// What's left once the phone has answered: the pals who can see it see the change too, and then it can close. `isLost` when
     /// the phone just couldn't keep that they're owed it.
     private mutating func next(isLost: Bool = false, now: Date) -> Job? {
-        guard !yours.isBusy, queueing == nil else { return nil }
+        guard !yours.isBusy, queueing == nil, going == nil || going == .log else { return nil }
         noteOld()
         let wasUnsaved = isUnsaved
         isUnsaved = yours.isUnsaved || isLost
         // Deleted on another page, or somebody else's by now.
-        if yours.state == .nobody || yours.state == .open && entry == nil {
-            go = .back()
+        if yours.state == .nobody || yours.state == .open && entry == nil && !isUnsaved {
+            go = going == .log && yours.state == .open ? Self.deleted : .back()
             return nil
         }
         if isUnsaved {
@@ -266,16 +333,21 @@ struct HowItWent: Page {
             ]),
         ] + (entry.map { about($0, now: now) } ?? (yours.state == .unread ? [
             Node("Alert", "how-unread", ["title": "Your log can’t be read right now.", "text": "Nothing in it has been changed. Go back and try again.", "tone": "warning"]),
-        ] : [])))
+        ] : isUnsaved ? unsavedNote : [])))
+    }
+
+    private var unsavedNote: [Node] {
+        [
+            Node("Alert", "how-unsaved", ["title": "Not saved", "text": .text(Self.unsaved), "tone": "warning"]),
+            button("how-retry", "Try again", ["variant": "outline", "size": "sm"]),
+        ]
     }
 
     private func about(_ entry: GutLogEntry, now: Date) -> [Node] {
-        (isUnsaved ? [
-            Node("Alert", "how-unsaved", ["title": "Not saved", "text": .text(Self.unsaved), "tone": "warning"]),
-            button("how-retry", "Try again", ["variant": "outline", "size": "sm"]),
-        ] : []) + (asking ? [] : [time(entry, now: now)]) + badges(entry) + [shapes(entry), noticed(entry), ate(entry, now: now)] + bowl(entry) + [
+        (isUnsaved ? unsavedNote : []) + (asking ? [] : [time(entry, now: now)]) + badges(entry) + [shapes(entry), noticed(entry), ate(entry, now: now)] + bowl(entry) + [
             Node("Text", "how-private", ["text": "Your log is private. Poopalz can't read it.", "tone": "muted"]),
-        ] + (madeUp == nil ? [] : [delete])
+            delete,
+        ]
     }
 
     private static let calendar: Calendar = {
@@ -381,14 +453,14 @@ struct HowItWent: Page {
         ].compactMap(\.self).joined(separator: " ")
     }
 
-    /// Not for a real one yet: a delete has to reach its pals' feeds too. The question is on the page until every kit draws
+    /// The question is on the page until every kit draws
     /// `Screen.ConfirmDialog`.
     private var delete: Node {
         guard isDeleting else { return button("how-delete", "Delete this poo", ["tone": "destructive", "variant": "plain", "size": "sm"]) }
         return Node("Card", "how-deleting", [:], [
             Node("Heading", "how-deleting-title", ["text": "Delete this poo?", "level": 3]),
             Node("Text", "how-deleting-words", ["text": .text(whatGoes)]),
-            button("how-delete-yes", "Delete poo", ["tone": "destructive"]),
+        ] + (isStuck ? [Node("Alert", "how-not-deleted", ["title": "Not deleted", "text": .text(Self.notDeleted), "tone": "warning"])] : []) + [            button("how-delete-yes", "Delete poo", ["tone": "destructive"]),
             button("how-delete-no", "Keep it", ["variant": "outline"]),
         ])
     }

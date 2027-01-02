@@ -60,6 +60,7 @@ public struct Brain {
     private var jobs = 0
     /// Here rather than in a page, as a link closes every page with a time still on its way.
     private var times = NewTimes()
+    private var deletes = Deletes()
     /// The frame that was last seen open, so whoever comes with a new one gets theirs sent.
     private var framed = 0
     /// Those a page dealt with in this message, also when it closed by doing so.
@@ -84,7 +85,7 @@ public struct Brain {
         let newest = opened
         var bytes: [Data] = []
         var written: [Job.Written] = []
-        if message.type == "start" { (open, working, held, times, framed) = ([], [:], nil, NewTimes(), 0) }
+        if message.type == "start" { (open, working, held, times, deletes, framed) = ([], [:], nil, NewTimes(), Deletes(), 0) }
         // A link's path names the page it opens, whether it started the app or came later. One that is open already stays as
         // it is, with what was typed in it.
         var link = (message.type == "device" && message.change == "link" ? message.value?.text : message.link).flatMap { URL(string: $0) }
@@ -105,7 +106,7 @@ public struct Brain {
             guard let asked = working.removeValue(forKey: id) else { break }
             let ended = outcome(of: asked.job.work, message.result, packet.bytes)
             if asked.page == 0 {
-                ask(times.answer(asked.job.id, ended), for: 0, &written, &bytes)
+                ask(times.answer(asked.job.id, ended) ?? deletes.answer(asked.job.id, ended), for: 0, &written, &bytes)
             } else if let place = open.firstIndex(where: { $0.number == asked.page }) {
                 at = place
                 job = open[at].page.answer(asked.job.id, ended, now: now)
@@ -155,7 +156,7 @@ public struct Brain {
         pass(&written, &bytes, now: now)
         // What one heard may have opened another.
         showNew()
-        sendTimes(&written, &bytes)
+        sendOwed(&written, &bytes)
         for at in open.indices { errandsDone += open[at].page.takeErrandsDone() }
         defer { errandsDone = [] }
         let focus = open[open.count - 1].page.takeFocus(), say = open[open.count - 1].page.takeSay()
@@ -181,13 +182,19 @@ public struct Brain {
     }
 
     /// Nothing starts until somebody is past first run, or while their things are being erased.
-    private mutating func sendTimes(_ written: inout [Job.Written], _ bytes: inout [Data]) {
-        if isErasing { return times.stop() }
+    private mutating func sendOwed(_ written: inout [Job.Written], _ bytes: inout [Data]) {
+        if isErasing {
+            times.stop()
+            return deletes.stop()
+        }
         if let frame = open.last(where: { ($0.page as? Frame)?.isPastFirstRun == true }), frame.number != framed {
             framed = frame.number
             times.goThrough()
+            deletes.goThrough()
         }
-        if framed > 0 { ask(times.takeJob(), for: 0, &written, &bytes) }
+        guard framed > 0 else { return }
+        ask(times.takeJob(), for: 0, &written, &bytes)
+        ask(deletes.takeJob(), for: 0, &written, &bytes)
     }
 
     private struct Teller: Equatable { var number: Int, tab: Frame.Tab? = nil }
@@ -195,6 +202,7 @@ public struct Brain {
     /// Has every open page hear something that isn't about what's on the screen, but for the one it came from.
     private mutating func tell(_ name: String, id: String? = nil, saying value: Value = .nothing, except teller: Teller? = nil, _ written: inout [Job.Written], _ bytes: inout [Data], now: Date) {
         times.hear(Event(id: id ?? "", name: name, value: value))
+        deletes.hear(Event(id: id ?? "", name: name, value: value))
         for number in open.map(\.number) where Teller(number: number) != teller {
             func place() -> Int? { open.firstIndex { $0.number == number } }
             guard let at = place() else { continue }
