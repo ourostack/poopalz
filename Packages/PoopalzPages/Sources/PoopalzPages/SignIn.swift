@@ -341,7 +341,7 @@ struct SignIn: Page {
             // A full code is checked by itself. This is for one that got no answer.
             let unanswered = !busy && code.text.count == AccountCode.length
             let checking = if case .check = waiting?.for { true } else { false }
-            return [Node("Screen.OtpField", "signin-code", code.props.merging(["label": "Six-digit code", "hideLabel": true, "disabled": .flag(busy)]) { $1 })]
+            return [Node("Screen.TextField", "signin-code", code.props.merging(["label": "Six-digit code", "disabled": .flag(busy)]) { $1 })]
                 + (unanswered ? [Node("Screen.Button", "signin-check", ["label": "Check it again", "size": "lg"])] : [])
                 + [
                     Node("Screen.Button", "signin-again", ["label": .text(wait > 0 ? "Send it again in \(wait)s" : "Send it again"), "variant": "outline", "size": "lg",
