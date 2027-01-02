@@ -28,8 +28,15 @@ export default async function ({ page, picture }) {
 
   // A browser with nobody at it says no to pings by itself, so somebody who hasn't been asked, and then says yes, stands in.
   await page.addInitScript(() => {
-    let said = "default";
-    window.Notification = { get permission() { return said; }, requestPermission: async () => { window.asked = navigator.userActivation.isActive; return said = "granted"; } };
+    // Kept for the next page too, as a browser does.
+    window.Notification = {
+      get permission() { return sessionStorage.getItem("said") ?? "default"; },
+      requestPermission: async () => {
+        window.asked = navigator.userActivation.isActive;
+        sessionStorage.setItem("said", "granted");
+        return "granted";
+      },
+    };
   });
   await page.goto("/hello?step=pal");
   await see("Who's your number two?");
@@ -43,7 +50,7 @@ export default async function ({ page, picture }) {
   await page.waitForFunction(() => window.asked === true);
   await words("You and Noa are a duo!").waitFor({ state: "detached" });
 
-  // They've answered about pings by now, so nobody asks again.
+  // Pings are on by now, so nobody asks again.
   await page.goto("/hello?step=pal");
   await press("Type their handle or code");
   await page.getByLabel("Handle, code or link").fill("@maya");
