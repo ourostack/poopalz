@@ -65,9 +65,10 @@ extension Show {
         return day.year == 2027 && day.month == 1 && day.day == 1 ? Lines.firstOf2027 : nil
     }
 
-    /// Asks, and waits for ``answer(at:_:)``. The buttons are on the page.
+    /// Asks, and waits for ``answer(at:_:)``. The buttons are on the page. Asleep, he wakes up first.
     public mutating func ask(at t: Double, _ question: String) {
         self.question = question
+        if phase == .asleep, touch(at: t) { return }
         say(at: t, question, for: 60)
     }
 
