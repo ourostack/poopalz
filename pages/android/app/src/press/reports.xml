@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- CrashTest listens on the phone itself, without a certificate. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

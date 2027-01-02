@@ -9,7 +9,8 @@ import PoopalzRules
 /// `sources`, where our health facts come from, which Me opens too, or a `Question`. A question goes back saying its own name
 /// in `yes`, or nothing when they'd rather not.
 ///
-/// The switches change only what's here, for a made-up person, until pages keep a real log and account.
+/// Whether this phone sends crash reports and counts is saved, by the name the iPhone app has always had. The other switches change
+/// only what's here, for a made-up person, until pages keep a real log and account.
 struct Settings: Page {
     /// What it asks before it does it.
     enum Question: String, CaseIterable { case stopBackup, forgetWhere, signOut, deleteLog, deleteAccount }
@@ -20,7 +21,9 @@ struct Settings: Page {
     private var isBackedUp = true
     private var isFindable = true
     private var remembersWhere = true
-    private var helpsFix = true
+    /// Nothing until the phone has said what they chose, so it never says "On" to somebody who turned it off.
+    private var helpsFix: Bool?
+    private var saves = 0
     private var hasDeletedLog = false
     /// Nothing until the phone has said, and where it has no answer.
     private var dropDown: PingsDropDown?
@@ -41,7 +44,7 @@ struct Settings: Page {
             guard case .settings = shown else { return nil }
             // A link can open the sources too.
             if event.value["show"] == "sources" { next = .open("settings", given: .fields(["show": "sources"])) }
-            return ask("look")
+            return helpsFix == nil ? readHelpsFix() : ask("look")
         case ("returned", "settings"):
             if let yes = event.value["yes"]?.text.flatMap(Question.init(rawValue:)) { agreed(to: yes) }
         // They may have turned pings on there.
@@ -53,7 +56,10 @@ struct Settings: Page {
         case ("press", "settings-backup"): if isBackedUp { open(.stopBackup) } else { isBackedUp = true }
         case ("press", "settings-findable"): isFindable.toggle()
         case ("press", "settings-where"): if remembersWhere { open(.forgetWhere) } else { remembersWhere = true }
-        case ("press", "settings-telemetry"): helpsFix.toggle()
+        case ("press", "settings-telemetry"):
+            guard let helped = helpsFix else { break }
+            (helpsFix, saves) = (!helped, saves + 1)
+            return Job(id: "save \(saves)", work: .ask(kind: "setting-write", input: .fields(["key": .text(Self.offKey), "value": .flag(helped)])))
         case ("press", "settings-sign-out"): open(.signOut)
         case ("press", "settings-delete-log"): open(.deleteLog)
         case ("press", "settings-delete-account"): open(.deleteAccount)
@@ -76,6 +82,18 @@ struct Settings: Page {
         }
     }
 
+    static let offKey = "poopalz.countingOff"
+    /// What the iPhone app keeps to count with, and deletes when it's turned off.
+    private static let counted = ["poopalz.comingBack", "poopalz.unsentCounts", "poopalz.countedOn", "poopalz.poopingLast"]
+
+    private func readHelpsFix() -> Job { Job(id: "helps-fix", work: .ask(kind: "setting-read", input: .fields(["key": .text(Self.offKey)]))) }
+
+    /// One after the other, because a page asks for one thing at a time.
+    private func forget(_ at: Int) -> Job? {
+        guard helpsFix == false, Self.counted.indices.contains(at) else { return nil }
+        return Job(id: "forget \(at)", work: .ask(kind: "setting-delete", input: .fields(["key": .text(Self.counted[at])])))
+    }
+
     /// The job is described in `PoopingAsk.swift`.
     private mutating func ask(_ what: String) -> Job {
         asked += 1
@@ -83,6 +101,20 @@ struct Settings: Page {
     }
 
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        if id == "helps-fix" {
+            // Somewhere that keeps nothing has nobody's no to lose. What can't be read may be one.
+            if helpsFix == nil { helpsFix = [.failed("missing"), .failed("unsupported"), .value(.flag(false), bytes: [])].contains(outcome) }
+            return ask("look")
+        }
+        if id.hasPrefix("save ") {
+            guard id == "save \(saves)" else { return nil }
+            if case .failed(let why) = outcome, why != "unsupported" {
+                helpsFix = nil
+                return readHelpsFix()
+            }
+            return forget(0)
+        }
+        if id.hasPrefix("forget ") { return forget((Int(id.dropFirst(7)) ?? Self.counted.count) + 1) }
         guard case .value(let said, _) = outcome else { return nil }
         // Only the newest knows what they've since told the phone.
         if id.hasPrefix("\(asked) ") { dropDown = said["dropDown"]?.text.flatMap(PingsDropDown.init(rawValue:)) }
@@ -135,9 +167,9 @@ struct Settings: Page {
                 button("settings-sign-out", "Sign out", "soft"),
                 button("settings-delete-log", "Delete all log data", "outline", tone: "destructive"),
                 button("settings-delete-account", "Delete account", "plain", tone: "destructive"),
-                // By itself, so without the line that sets it off from the one above.
-                card("counting", Array(setting("telemetry", "Send crash reports and daily totals", "Like how many poos everyone logged. Never your name, or what yours were like.", isOn: helpsFix, turns: "reports").dropFirst())),
             ]
+            // By itself, so without the line that sets it off from the one above.
+            + (helpsFix.map { [card("counting", Array(setting("telemetry", "Send crash reports and daily totals", "Like how many poos everyone logged. Never your name, or what yours were like.", isOn: $0, turns: "reports").dropFirst()))] } ?? [])
     }
 
     private var sources: [Node] {
