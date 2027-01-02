@@ -65,7 +65,7 @@ public class WheelTest {
     public void droppingOne() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
             see("To all 2 pals");
             picture(look);
             // He wakes, moves and says things, and is still there after a poke and a pull.
@@ -110,13 +110,13 @@ public class WheelTest {
             // Opened again by a link that names a kind, it still knows the last line sent.
             Thread.sleep(1000);
             phone.executeShellCommand("am force-stop com.poopalz.pages");
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop?kind=stanky&idea=yours com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop?kind=stanky&idea=yours com.poopalz.pages");
             sees("Send, with #stanky");
             see("“🦨 A skunk just complimented Sam.\u00a0😷”");
             see("Your idea: a poo with a little hat");
             picture(look + "-idea");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 
@@ -125,13 +125,13 @@ public class WheelTest {
         phone.executeShellCommand("settings put global animator_duration_scale 0");
         try {
             phone.executeShellCommand("cmd uimode night no");
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
             see("To all 2 pals");
             assertTrue("he isn't there", phone.wait(Until.hasObject(By.descStartsWith("Your poo")), 10_000));
             picture("still-light");
         } finally {
             phone.executeShellCommand("settings put global animator_duration_scale 1");
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }

@@ -47,11 +47,11 @@ public class SettingsTest {
     /** So that what fails here doesn't fail the next page too. */
     @After
     public void leaveNothingOpen() throws Exception {
-        phone.executeShellCommand("pm clear com.poopalz.pages");
+        App.clear(phone);
     }
 
     private void open(String page, String first) throws Exception {
-        phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/" + page + " com.poopalz.pages");
+        App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/" + page + " com.poopalz.pages");
         assertTrue(page + " never opened", phone.wait(Until.hasObject(By.text(first)), 30_000));
     }
 
@@ -86,7 +86,7 @@ public class SettingsTest {
             open("settings?show=sources", "Where our health facts come from");
             picture(look + "-sources");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }

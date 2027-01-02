@@ -34,7 +34,7 @@ public class ExportTest {
     public void itSharesBothFiles() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/export com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/export com.poopalz.pages");
             see("For your doctor");
             see("7 drops, with any Bristol types and things you noticed. Made on this device; you choose where it goes.");
             picture(look);
@@ -59,7 +59,7 @@ public class ExportTest {
             press("Back");
             assertTrue("Back stayed on the page", phone.wait(Until.gone(By.text("For your doctor")), 30_000));
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }

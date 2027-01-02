@@ -54,7 +54,7 @@ public class MeTooTest {
     public void sayingWhatItWas() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop com.poopalz.pages");
             press("One brewing? Warn them\u00a0🚨");
             // A button that has just turned into another one does nothing for a second.
             Thread.sleep(1200);
@@ -75,7 +75,7 @@ public class MeTooTest {
             Press.on(phone, By.desc("That's it, with #stanky"), () -> sees("That's it, with #stanky"));
             see("Flush 🚽");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }
