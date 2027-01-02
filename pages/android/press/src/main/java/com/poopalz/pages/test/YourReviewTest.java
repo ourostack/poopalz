@@ -38,7 +38,13 @@ public class YourReviewTest {
         phone.waitForIdle();
     }
 
-    /** Waits until the card stops in the middle. A swipe while it's still sliding only finishes that slide. */
+    /** As somebody flicks who doesn't wait for a card to stop: short, and straight after the last. */
+    private void flick(int y, boolean on) {
+        int right = phone.getDisplayWidth() * 3 / 5, left = phone.getDisplayWidth() * 2 / 5;
+        phone.swipe(on ? right : left, y, on ? left : right, y, 8);
+    }
+
+    /** Waits until the card stops in the middle. */
     private void settle(String title) throws Exception {
         int middle = phone.findObject(By.desc("Your 2026, in cards")).getVisibleCenter().x;
         for (int tries = 0; tries < 100; tries++) {
@@ -76,7 +82,6 @@ public class YourReviewTest {
             for (String title : new String[] {"Stanky", "8:00\u00a0AM", "9 days running", "3 places"}) {
                 swipe();
                 see(By.descStartsWith(title + ", "));
-                settle(title);
             }
             see(By.text("This one stays private."));
             assertFalse("where you went can be shared", phone.hasObject(By.text("Share this one")));
@@ -87,5 +92,18 @@ public class YourReviewTest {
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             App.clear(phone);
         }
+    }
+
+    @Test
+    public void everyQuickSwipeTurnsACard() throws Exception {
+        App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/review com.poopalz.pages");
+        see(By.descStartsWith("42 poos, "));
+        settle("42 poos");
+        int y = phone.findObject(By.desc("Your 2026, in cards")).getVisibleCenter().y;
+        for (int card = 0; card < 4; card++) flick(y, true);
+        settle("3 places");
+        for (int card = 0; card < 2; card++) flick(y, false);
+        settle("8:00\u00a0AM");
+        App.clear(phone);
     }
 }
