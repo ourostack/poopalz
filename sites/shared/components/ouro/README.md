@@ -6,7 +6,7 @@ Find the job below, then print the pages it names from this folder, three or fou
 
 Each page has the import, an example, every prop with its type, and when to use another part. It is generated from the source beside it and installed with it, so the two match and you don't need to read both. Only a copy this app has edited can differ.
 
-A page that isn't here is a part this app hasn't added. Add it by its page's name: `npx shadcn@latest add ourostack/ouro-ui/confirm-dialog#v1.3.1513`, or for a page in lib/ouro with `lib-` before the name, `ourostack/ouro-ui/lib-toast#v1.3.1513`. Imports are written with the default alias, `@/components` and `@/lib`; use this app's own from components.json, which also say where the two folders are.
+A page that isn't here is a part this app hasn't added. Add it by its page's name: `npx shadcn@latest add ourostack/ouro-ui/confirm-dialog#v1.3.1519`, or for a page in lib/ouro with `lib-` before the name, `ourostack/ouro-ui/lib-toast#v1.3.1519`. Imports are written with the default alias, `@/components` and `@/lib`; use this app's own from components.json, which also say where the two folders are.
 
 ## Actions
 
@@ -17,6 +17,8 @@ A page that isn't here is a part this app hasn't added. Add it by its page's nam
 - ../../lib/ouro/color-scheme-script.usage.md: The script that sets the page's color scheme before it paints, so a reload in dark mode never flashes light
 - color-scheme-toggle/color-scheme-toggle.usage.md: The dark mode control: it switches the app between light, dark and the system's scheme, and keeps the choice
 - copy-button/copy-button.usage.md: A button that puts a piece of text on the clipboard
+- reaction-ring/reaction.usage.md: An emoji button that reports whether it is the person's reaction
+- reaction-ring/reaction-ring.usage.md: A button that opens reactions around decorative content, or in a scrolling panel when space is short
 - share-button/share-button.usage.md: A button that shares a link
 - theme-picker/theme-picker.usage.md: The look chooser: each look's name in its own heading face and ink, on its own paper, ending in one flat square of its primary, so the name is the specimen
 - toggle/toggle.usage.md: A button that stays pressed until it is pressed again
