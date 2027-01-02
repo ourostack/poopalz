@@ -19,6 +19,8 @@ struct Counts {
     private var visit: Date?
     private var events: [ProductEvent] = []
     private var asked: Asked?
+    /// They turned it off while the host was still answering, so what comes after needs the choice read again.
+    private var isStale = false
 
     /// What the host is doing for it goes with the host.
     mutating func started(now: Date) {
@@ -47,7 +49,7 @@ struct Counts {
     mutating func add(_ happened: [ProductEvent]) { events += happened }
 
     /// They turned it off, which also deletes what was kept.
-    mutating func turnedOff() { (visit, events) = (nil, []) }
+    mutating func turnedOff() { (visit, events, isStale) = (nil, [], asked != nil) }
 
     mutating func next() -> Job.Work? {
         guard asked == nil, visit != nil || !events.isEmpty else { return nil }
@@ -57,6 +59,10 @@ struct Counts {
     mutating func answer(_ outcome: Outcome, now: Date) -> Job.Work? {
         let what = asked
         asked = nil
+        if isStale {
+            isStale = false
+            return next()
+        }
         switch what {
         case .off:
             // What can't be read may be a no, and somewhere that keeps nothing can't be told one.

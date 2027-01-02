@@ -14,6 +14,7 @@ struct YourReview: Page {
     /// The one that's due from their own log, or nil inside when none is. Nil until it's counted, which needs the device's clock.
     /// It stays while the page is open, so a review that ends at midnight doesn't go while they're looking.
     private var counted: Review??
+    private var counts: [ProductEvent] = []
 
     /// `given` is a made-up review, for when nobody is signed in. Without one it has its own.
     init(given: Value, now: Date) { madeUp = Review(given) ?? .madeUp }
@@ -23,13 +24,21 @@ struct YourReview: Page {
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
         guard YourLog.isMine(id) else {
             clock.answer(id, outcome)
+            let hadOne = (counted ?? nil) != nil
             counted = yours.log.map { Review.due($0, asOf: now, by: clock) }
+            // Once each time the page is opened, as today's app does. It's counted afresh whenever the app comes back to the front.
+            if !hadOne, (counted ?? nil) != nil { counts.append(.sawReview) }
             return nil
         }
         let next = yours.answer(id, outcome)
         // Somebody else has signed in, or they signed out.
         if yours.log == nil { counted = nil }
         return next ?? yours.log.map { clock.ask(about: $0.entries.map(\.at) + [now]) }
+    }
+
+    mutating func takeCounts() -> [ProductEvent] {
+        defer { counts = [] }
+        return counts
     }
 
     func page(now: Date) -> Node {
