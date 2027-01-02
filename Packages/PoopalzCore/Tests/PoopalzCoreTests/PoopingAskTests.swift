@@ -51,18 +51,18 @@ struct PoopingAskTests {
         #expect(asks(june(15, 23, 59), asked))
         asked.asked(at: june(15, 23, 50), nowAndThen: false, log: [])
         // Three in the morning is still that night.
-        #expect(why(june(16, 3, 59), after: nights.map { $0 + 4 * 3600 }, asked) == .askedToday(times: 3, easedOff: false))
+        #expect(why(june(16, 3, 59), after: nights.map { $0 + 4 * 3600 }, asked) == .askedToday(times: 3, at: june(15, 23, 50), until: june(16, 4), easedOff: false))
         #expect(asks(june(16, 4), after: nights.map { $0 + 4 * 3600 }, asked))
         // A date the phone's clock was wrong about doesn't stop it for days.
         #expect(asks(june(15, 9), self.asked([june(25, 9)])))
     }
 
     @Test func onceADayAndOffAreKept() {
-        #expect(why(june(15, 9), asked([june(15, 7)], .onceADay)) == .askedToday(times: 1, easedOff: false))
+        #expect(why(june(15, 9), asked([june(15, 7)], .onceADay)) == .askedToday(times: 1, at: june(15, 7), until: june(16, 3), easedOff: false))
         #expect(asks(june(16, 7), asked([june(15, 9)], .onceADay)))
         #expect(why(june(15, 9), asked([], .off)) == .off)
         // Near midnight it's one night.
-        #expect(!asks(june(16, 0, 5), after: nights, asked([june(15, 23, 55)], .onceADay)))
+        #expect(why(june(16, 6), after: nights, asked([june(15, 23, 55)], .onceADay)) == .askedToday(times: 1, at: june(15, 23, 55), until: june(16, 7, 55), easedOff: false))
         #expect(asks(june(16, 23, 30), after: nights, asked([june(15, 23, 55)], .onceADay)))
     }
 
@@ -85,7 +85,7 @@ struct PoopingAskTests {
         let days = (0..<30).map { june(1, 12) + Double($0) * 86_400 }
         let (nine, ten, thirty) = (asked(Array(days.prefix(9))), asked(Array(days.prefix(10))), asked(days))
         #expect(asks(days[8] + 3600, nine))
-        #expect(why(days[9] + 3600, ten) == .askedToday(times: 1, easedOff: true))
+        #expect(why(days[9] + 3600, ten) == .askedToday(times: 1, at: days[9], until: june(11, 4), easedOff: true))
         #expect(asks(days[10], ten))
         let last = days[29]
         #expect(why(last + 5 * 86_400, thirty) == .onceAWeek(until: last + 7 * 86_400 - 7200))

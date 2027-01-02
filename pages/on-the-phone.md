@@ -103,7 +103,7 @@ Lose one of these and something a person did, such as deleting a drop, never hap
 | Name | What it is | Format |
 | --- | --- | --- |
 | `poopalz.poopingOffer` | How far they are with adding the shortcut | Text: `new`, `pings`, `add`, `beenToShortcuts` or `worked` |
-| `poopalz.poopingAsks.<account id>` | How often they want it, its last asks and what came of them. **Losing it would ask somebody who turned it off.** | JSON as data, number dates: `howOften` (`upToThree`, `onceADay` or `off`), `asks`, `opened`, `saidAway`, `saidWeekly` |
+| `poopalz.poopingAsks.<account id>` | How often they want it, its last asks and what came of them. **Losing it would ask somebody who turned it off.** | JSON as data, number dates: `howOften` (`upToThree`, `onceADay` or `off`), `asks`, `opened`, `saidAway`, `saidWeekly`, `hasRun` (the shortcut has run here) |
 | `poopalz.askedPooping` | When it last asked, until the one above is saved | Date |
 | `poopalz.ranPooping` | When the shortcut last ran | JSON as data, number dates: `at`, `showed` |
 | `poopalz.poopingMet` | They've seen the classic line | Yes or no |

@@ -2705,6 +2705,11 @@ struct AppModelTests {
         phone.answered = true
         var clock = today(10)
         let model = try await onboarded(phone, now: { clock })
+        // Nothing to explain until the shortcut is there.
+        model.howOftenPooping = .off
+        #expect(model.whyPoopingIsQuiet() == nil)
+        let id = try #require(model.account).id
+        defaults.removeObject(forKey: "poopalz.poopingAsks.\(id)")
         defaults.set(clock - 600, forKey: "poopalz.askedPooping")
         await model.askIfPooping()
         #expect(phone.showedPooping == 0)
@@ -2712,7 +2717,7 @@ struct AppModelTests {
         clock += 3600
         model.howOftenPooping = .onceADay
         await model.askIfPooping()
-        #expect(model.whyPoopingIsQuiet() == .askedToday(times: 1, easedOff: false))
+        #expect(model.whyPoopingIsQuiet() == .askedToday(times: 1, at: clock - 4200, until: today(11) + 17 * 3600, easedOff: false))
         model.howOftenPooping = .upToThree
         await model.askIfPooping()
         #expect(phone.showedPooping == 1)
@@ -2724,6 +2729,8 @@ struct AppModelTests {
         await again.askIfPooping()
         #expect(phone.showedPooping == 1)
         #expect(again.whyPoopingIsQuiet() == .off)
+        await again.signOut()
+        #expect(defaults.data(forKey: "poopalz.poopingAsks.\(id)") != nil)
     }
 
     /// A poo only their private log knows about, and anything while they've turned our counts off, stays on the phone.

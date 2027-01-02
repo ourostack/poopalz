@@ -71,8 +71,8 @@ struct PoopingAskPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     OuroSelect("How often it asks", selection: $model.howOftenPooping, hideLabel: true, options: PoopingAsks.HowOften.allCases.map { OuroSelectOption($0.words, value: $0) })
                         .accessibilityIdentifier("pooping.howOften")
-                    TimelineView(.everyMinute) { _ in
-                        if let why = model.whyPoopingIsQuiet()?.words { words("\(why)").padding(.top, 10).accessibilityIdentifier("pooping.quiet") }
+                    TimelineView(.everyMinute) { context in
+                        if let why = model.whyPoopingIsQuiet()?.words(at: context.date) { words("\(why)").padding(.top, 10).accessibilityIdentifier("pooping.quiet") }
                     }
                 }
             }
@@ -249,16 +249,17 @@ extension PoopingAsks.HowOften {
 
 extension PoopingAsks.Quiet {
     /// Nil when what they picked says it already.
-    var words: String? {
+    func words(at now: Date) -> String? {
         func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+        func day(_ date: Date) -> String { Calendar.current.isDate(date, inSameDayAs: now) ? time(date) : "tomorrow" }
         return switch self {
         case .off: nil
-        case .askedToday(_, easedOff: true): "Quiet until tomorrow. It’s down to once a day until you tap one."
-        case .askedToday(1, _): "Quiet until tomorrow, because it’s asked once today."
-        case .askedToday(let times, _): "Quiet until tomorrow, because it’s asked \(times) times today."
-        case .onceAWeek(let until): "Quiet until \(until.formatted(.dateTime.weekday(.wide).day().month(.wide))). It’s down to once a week until you tap one."
+        case .askedToday(_, _, let until, easedOff: true): "Quiet until \(day(until)). It’s down to once a day until you answer one."
+        case .askedToday(1, let at, let until, _): "Quiet until \(day(until)), because it asked at \(time(at))."
+        case .askedToday(let times, _, let until, _): "Quiet until \(day(until)), because it’s asked \(times) times."
+        case .onceAWeek(let until): "Quiet until \(until.formatted(.dateTime.weekday(.wide).day().month(.wide))). It’s down to once a week until you answer one."
         case .went(let at, let until): "Quiet until \(time(until)), because you went at \(time(at))."
-        case .warned(let at, let until): "Quiet until \(time(until)), because you sent a 🚨 at \(time(at))."
+        case .warned(let at, let until): "Quiet until \(time(until)), because you logged a 🚨 at \(time(at))."
         case .justAsked(let at, let until): "Quiet until \(time(until)), because it asked at \(time(at))."
         case .early(let until): "Quiet until \(time(until)), as it doesn’t know your times yet."
         case .notTheirTime: "Quiet right now, because you usually go at other times."

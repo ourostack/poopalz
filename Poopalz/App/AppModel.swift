@@ -2729,6 +2729,7 @@ final class AppModel {
         guard await permission.dropDown() == .shows, isOnboarded else { return defaults.removeObject(forKey: Keys.ranPooping) }
         let at = now()
         var showed = false
+        if !poopingAsks.hasRun { poopingAsks.ran() }
         if case .ask(let nowAndThen) = poopingAsks.verdict(at: at, log: log.entries, zones: zones) {
             let moment = poopingAsks.moment(at: at, log: log.entries)
             // Before it shows, so two apps opened together ask once.
@@ -2766,8 +2767,9 @@ final class AppModel {
         set { poopingAsks.howOften = newValue }
     }
 
-    /// Why it wouldn't ask right now. Nil when it would.
+    /// Why it wouldn't ask right now. Nil when it would, and before the shortcut has run, as that's why then.
     func whyPoopingIsQuiet() -> PoopingAsks.Quiet? {
+        guard poopingAsks.hasRun else { return nil }
         if case .quiet(let why) = poopingAsks.verdict(at: now(), log: log.entries, zones: zones) { why } else { nil }
     }
 

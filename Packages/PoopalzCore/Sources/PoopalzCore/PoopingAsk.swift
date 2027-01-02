@@ -21,9 +21,11 @@ public struct PoopingAsks: Codable, Equatable, Sendable {
     private var saidAway = false
     /// It has said that it only asks once a week now.
     private var saidWeekly = false
+    /// The shortcut has run here, so it's set up.
+    public private(set) var hasRun = false
 
     /// `lastAsked` is from before it kept more than that.
-    public init(lastAsked: Date? = nil) { asks = lastAsked.map { [Ask(at: $0)] } ?? [] }
+    public init(lastAsked: Date? = nil) { (asks, hasRun) = (lastAsked.map { [Ask(at: $0)] } ?? [], lastAsked != nil) }
 
     /// How long after a poo it stays quiet. Before one too, for a poo dated by a clock that runs fast.
     private static let quiet: TimeInterval = 4 * 3600
@@ -55,8 +57,8 @@ public struct PoopingAsks: Codable, Equatable, Sendable {
     /// Why it isn't asking, so Settings can say.
     public enum Quiet: Equatable, Sendable {
         case off
-        /// It has had its asks for today. `easedOff` when that's one because nobody has answered for a while.
-        case askedToday(times: Int, easedOff: Bool)
+        /// It has had its asks for today, the last one `at`. `easedOff` when that's one because nobody has answered for a while.
+        case askedToday(times: Int, at: Date, until: Date, easedOff: Bool)
         case onceAWeek(until: Date)
         case went(at: Date, until: Date)
         /// The same after a 🚨.
@@ -81,7 +83,9 @@ public struct PoopingAsks: Codable, Equatable, Sendable {
         }
         let isOnce = howOften == .onceADay || unanswered >= Self.tired
         let today = asks.filter { isToday($0.at, now, isOnce: isOnce, calendar) }
-        if today.count >= (isOnce ? 1 : 3) { return .quiet(.askedToday(times: today.count, easedOff: howOften != .onceADay && isOnce)) }
+        if let last = today.last?.at, today.count >= (isOnce ? 1 : 3) {
+            return .quiet(.askedToday(times: today.count, at: last, until: Self.nextAsk(after: last, now, isOnce: isOnce, calendar), easedOff: howOften != .onceADay && isOnce))
+        }
 
         let poo = log.filter { abs(now.timeIntervalSince($0.at)) < Self.quiet }.max { $0.at < $1.at }
         let ask = asks.last.flatMap { abs(now.timeIntervalSince($0.at)) < Self.between ? $0.at : nil }
@@ -113,6 +117,15 @@ public struct PoopingAsks: Codable, Equatable, Sendable {
     private func isToday(_ ask: Date, _ now: Date, isOnce: Bool, _ calendar: Calendar) -> Bool {
         let (gap, sameDay) = (abs(now.timeIntervalSince(ask)), Self.day(of: ask, calendar) == Self.day(of: now, calendar))
         return isOnce ? gap < 8 * 3600 || (gap < 20 * 3600 && sameDay) : sameDay
+    }
+
+    /// When `isToday` stops counting `last`.
+    private static func nextAsk(after last: Date, _ now: Date, isOnce: Bool, _ calendar: Calendar) -> Date {
+        func nextDay(_ date: Date) -> Date {
+            let tomorrow = calendar.date(byAdding: .day, value: 1, to: day(of: date, calendar)) ?? date
+            return calendar.date(bySettingHour: dayBegins, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+        }
+        return isOnce ? max(last + 8 * 3600, min(last + 20 * 3600, nextDay(last))) : nextDay(now)
     }
 
     // MARK: What came of them
@@ -151,6 +164,8 @@ public struct PoopingAsks: Codable, Equatable, Sendable {
     public mutating func takeBack(_ at: Date) { asks.removeAll { Self.isSame($0.at, at) } }
 
     public mutating func tapped(_ at: Date) { for i in asks.indices where Self.isSame(asks[i].at, at) { asks[i].tapped = true } }
+
+    public mutating func ran() { hasRun = true }
 
     public mutating func openedPoopalz(at now: Date) { (opened, saidAway) = (now, false) }
 
