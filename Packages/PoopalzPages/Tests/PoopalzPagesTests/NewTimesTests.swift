@@ -35,9 +35,7 @@ import Testing
         let mine = entry(-60, drop: "drop-1")
         var app = try App([mine], owed: [mine])
         try app.press("log")
-        try app.press("log-\(mine.id.uuidString)")
-        try app.press("how-move")
-        try app.press("how-hour-back")
+        try app.move(mine)
         if isClosed {
             try app.press("how-done")
             try app.press("back")
@@ -56,9 +54,7 @@ import Testing
         let mine = entry(-60, drop: "drop-1")
         var app = try App([mine], owed: [])
         try app.press("log")
-        try app.press("log-\(mine.id.uuidString)")
-        try app.press("how-move")
-        try app.press("how-hour-back")
+        try app.move(mine)
         #expect(app.asked == ["/v1/drops/drop-1 06:59"])
         try app.press("how-done")
         try app.press("back")
@@ -76,6 +72,45 @@ import Testing
         while let job = next, let answer = phone.answer(job) { next = times.answer(job.id, answer) }
         #expect(phone.settings[list] == .list([.text(mine.id.uuidString)]))
         #expect(next != nil, "it's asking the server")
+    }
+
+    @Test func crossingOneOffKeepsWhatAPageIsPuttingInTheListRightNow() {
+        let one = entry(-60, drop: nil), two = entry(-120, drop: "drop-2"), new = entry(-180, drop: "drop-3")
+        var phone = Self.phone([one, two, new], owed: [one, two]), times = NewTimes()
+        times.goThrough()
+        var next = times.takeJob(), isTold = false
+        while let job = next, let answer = phone.answer(job) {
+            if !isTold, phone.asked.filter({ $0 == "setting-read \(list)" }).count == 2 {
+                isTold = true
+                times.hear(Event(id: "how", name: "news", value: .fields([NewTimes.news: .text(new.id.uuidString)])))
+            }
+            next = times.answer(job.id, answer)
+        }
+        #expect(phone.settings[list] == .list([two, new].map { .text($0.id.uuidString) }))
+    }
+
+    /// It closes every page, and the old time is still on its way.
+    @Test func aLinkToYourLogNeverLetsTwoGoAtOnce() throws {
+        let mine = entry(-60, drop: "drop-1")
+        var app = try App([mine], owed: [mine])
+        try app.link("log")
+        try app.move(mine)
+        try app.press("how-done")
+        try app.press("back")
+        #expect(app.asked == ["/v1/drops/drop-1 07:59"], "one at a time")
+        try app.answer("200")
+        try app.answer("200")
+        #expect(app.asked == ["/v1/drops/drop-1 07:59", "/v1/drops/drop-1 06:59"] && app.phone.settings[list] == nil)
+    }
+
+    /// The page has closed before the phone said the log is saved.
+    @Test func goingBackDuringTheSaveLosesNothing() throws {
+        let mine = entry(-60, drop: "drop-1")
+        var app = try App([mine], owed: [])
+        try app.press("log")
+        app.backDuringSave = true
+        try app.move(mine)
+        #expect(!app.backDuringSave && app.asked == ["/v1/drops/drop-1 06:59"])
     }
 
     /// It may be on its way with the old time.
@@ -103,15 +138,19 @@ import Testing
         #expect(app.asked.count == 1)
     }
 
-    /// Everything of theirs is being erased, so nothing of it may be written again.
+    /// What they had is being erased, so nothing of it may be written again. The old one still counts as on its way when they're back.
     @Test func nothingGoesOnOnceTheySignOut() throws {
         let mine = entry(-60, drop: "drop-1")
         var app = try App([mine], owed: [mine])
         try app.press("sign-out")
+        #expect(app.phone.settings["poopalz.account"] == nil)
+        app.phone.signIn("sam")
+        app.phone.keys["api-token"] = Data("made-up".utf8)
         let before = app.phone.asked.count
+        try app.link("drop")
+        #expect(app.asked.count == 1 && !app.phone.asked[before...].contains { $0.hasSuffix(list) }, "one at a time")
         try app.answer("200")
-        try app.again()
-        #expect(app.asked.count == 1 && !app.phone.asked[before...].contains { $0.hasSuffix(list) })
+        #expect(app.asked.count == 2 && app.phone.settings[list] != nil)
     }
 
     private func entry(_ seconds: Double, drop: String?) -> GutLogEntry { GutLogEntry(type: .goodOl, at: now.addingTimeInterval(seconds), dropID: drop) }
@@ -143,6 +182,8 @@ import Testing
         var phone: FakePhone
         /// What the server was asked, and the last one it hasn't answered.
         private(set) var asked: [String] = []
+        /// The phone's own back comes before the log's next save is answered.
+        var backDuringSave = false
         private var waiting: String?
         private var brain = Brain { name, given, now in
             name == "frame" ? Frame(given: given, now: now) { _, _, _ in Home() } : Pages.open(name, given: given, now: now)
@@ -155,6 +196,14 @@ import Testing
         }
 
         mutating func press(_ id: String) throws { try tell(["type": "event", "event": "press", "id": id]) }
+        mutating func link(_ path: String) throws { try tell(["type": "device", "change": "link", "value": "https://app.poopalz.com/\(path)"]) }
+
+        mutating func move(_ poo: GutLogEntry) throws {
+            try press("log-\(poo.id.uuidString)")
+            try press("how-move")
+            try press("how-hour-back")
+        }
+
         mutating func again() throws { try tell(["type": "device", "change": "network", "value": "online"]) }
 
         mutating func answer(_ said: String) throws {
@@ -174,6 +223,10 @@ import Testing
                     asked.append("\(job.input["url"]?.text?.replacing("https://api.poopalz.com", with: "") ?? "") \(body["at"]?.dropFirst(11).prefix(5) ?? "")")
                     waiting = job.id
                     continue
+                }
+                if backDuringSave, job.kind == "file-write" {
+                    backDuringSave = false
+                    try tell(["type": "device", "change": "back"])
                 }
                 let sent = job.input["bytes"]?.number.map { [reply.bytes[Int($0)]] } ?? []
                 switch phone.answer(Job(id: job.id, work: .ask(kind: job.kind, input: .fields(job.input), bytes: sent))) ?? .failed("unsupported") {

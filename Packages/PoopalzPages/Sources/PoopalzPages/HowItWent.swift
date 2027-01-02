@@ -174,7 +174,10 @@ struct HowItWent: Page {
                 if let entry { when.answer(id, outcome, at: entry.at, now: now) }
                 return nil
             }
-            return yours.answer(id, outcome) ?? next(now: now)
+            let more = yours.answer(id, outcome)
+            // Said with the save and not after it, as the page may have closed by then. The phone does one job on a file at a time, so whoever reads the log next has it.
+            if owed.contains(.time), case .ask("file-write", _, _)? = more?.work { news = .fields([NewTimes.news: .text(self.id.uuidString)]) }
+            return more ?? next(now: now)
         }
     }
 
@@ -204,8 +207,6 @@ struct HowItWent: Page {
         if let kind = owed.first(where: { name(for: $0) != nil }) {
             owed.remove(kind)
             queueing = kind
-            // The frame sends it, and it's in the saved log by now.
-            if kind == .time { news = .fields([NewTimes.news: .text(id.uuidString)]) }
             return list(kind, "setting-read", as: "how-owed")
         }
         if isClosing {

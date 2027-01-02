@@ -73,6 +73,8 @@ struct Frame: Page {
     private var go: Go?
     /// The tab that's showing has come up and hasn't heard `shown`. `Brain` then has the frame hear it.
     private(set) var isUntold = false
+    /// First run is behind whoever is here, and its question too.
+    var isPastFirstRun: Bool { offer == .ended || offer == .gone }
     private enum Offer {
         /// The phone hasn't said whether it still waits for an answer, and if not, who is signed in and whether they've been through
         /// first run.
@@ -88,8 +90,6 @@ struct Frame: Page {
     private var hadNoOffer = false
     /// What a tab asked for as it showed, which goes out once the phone has forgotten the offer.
     private var held: Job?
-    /// Here because the frame stays open under the other pages, so there's only ever one sending.
-    private var times = NewTimes()
     private var latest: Date
     private let kit: Kit
     private let find: @Sendable (String, Value, Date) -> (any Page)?
@@ -146,12 +146,6 @@ struct Frame: Page {
         return ours(pages[tab]?.hear(event, now: now), for: tab)
     }
 
-    /// What all its tabs hear about may be for the frame too.
-    mutating func overhear(_ event: Event) { times.hear(event) }
-
-    /// What the frame asks for itself, next to what its tabs do. Nothing until it's clear who's here.
-    mutating func takeJob() -> Job? { [.ended, .gone].contains(offer) ? times.takeJob() : nil }
-
     /// Goes to a tab. Its page stays as you left it, unless there's something new it needs to know.
     mutating func choose(_ next: Tab, given: Value = .nothing, now: Date) {
         (tab, isUntold) = (next, true)
@@ -193,7 +187,6 @@ struct Frame: Page {
     /// The tab that asked may not be the one showing by now.
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
         latest = now
-        if NewTimes.isMine(id) { return times.answer(id, outcome) }
         switch (id, offer) {
         case (Self.accountJob, .whose):
             guard outcome == .failed("unsupported") || YouAndPals.Who(outcome, before: .nobody) != .nobody else {

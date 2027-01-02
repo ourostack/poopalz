@@ -9,9 +9,9 @@ import PoopalzRules
 /// How'd it go? put in `poopalz.toMove` stays there until the server has the time that's in the saved log, as in `sendMoves` in
 /// `AppModel.swift`. It only reads the log, so it can go on while a page changes it.
 ///
-/// It goes through the list when the app opens, when the app comes back or its network does, and when a page says a time changed.
+/// It goes through the list when the tabs open, when the app comes back or its network does, and when a page says a time changed.
 struct NewTimes {
-    /// What a page's `news` calls the poo whose time it has just saved.
+    /// What a page's `news` calls the poo whose time it's saving.
     static let news = "moved"
 
     private enum Step { case account, list, add, outbox, owner, log, shelf, token, send(Sending), listAgain(String), cross }
@@ -26,7 +26,9 @@ struct NewTimes {
 
     private var doing: (id: String, step: Step)?
     private var count = 0
-    private var isWanted = true
+    private var isWanted = false
+    /// The last answer is for somebody who has left.
+    private var isStopped = false
     /// Changed since the log was last read. They may not be in the list yet, or a save of it here may just have lost them.
     private var told: Set<String> = []
     private var account = "", token = ""
@@ -35,14 +37,21 @@ struct NewTimes {
     private var waiting: Set<String>?
     private var logs: [GutLog] = []
 
-    static func isMine(_ id: String) -> Bool { id.hasPrefix("new-times-") }
-
     mutating func hear(_ event: Event) {
-        if event.name == "again" { isWanted = true }
+        if event.name == "again" { goThrough() }
         if event.name == "news", let poo = event.value[Self.news]?.text {
             told.insert(poo)
-            isWanted = true
+            goThrough()
         }
+    }
+
+    mutating func goThrough() { isWanted = true }
+
+    /// Their things are being erased, so nothing more is read or saved. One on its way still counts as on its way: they may be
+    /// back before it ends.
+    mutating func stop() {
+        (isWanted, told, left, logs) = (false, [], [], [])
+        isStopped = doing != nil
     }
 
     /// Nil while it's at it, and it goes again after that: with two at once, an older time could land on a newer one.
@@ -56,6 +65,10 @@ struct NewTimes {
     mutating func answer(_ id: String, _ outcome: Outcome) -> Job? {
         guard let doing, doing.id == id else { return nil }
         self.doing = nil
+        guard !isStopped else {
+            isStopped = false
+            return takeJob()
+        }
         return next(doing.step, outcome) ?? takeJob()
     }
 
@@ -99,7 +112,8 @@ struct NewTimes {
         case .listAgain(let poo):
             // It changed again meanwhile, so the server may have the old time.
             guard let poos = poos(outcome), !told.contains(poo) else { return nextPoo() }
-            let others = poos.filter { $0 != poo }
+            // With what a page is putting there right now, or this save would lose it until the next time through.
+            let others = poos.filter { $0 != poo } + told.subtracting(poos).sorted()
             return others.isEmpty ? ask("setting-delete", ["key": .text(list)], .cross) : ask("setting-write", ["key": .text(list), "value": .list(others.map { .text($0) })], .cross)
         case .cross: return nextPoo()
         }
