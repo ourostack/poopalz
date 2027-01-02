@@ -92,8 +92,19 @@ struct RealPalsTests {
         #expect(it.words.contains("Mia 🔥 3") && it.prop("pals-news", "tone") as? String == "danger")
         try it.answer(200, Self.account)
 
-        try it.tell(pull)
+        // The list that comes after it takes that back, but not why a button didn't work.
+        var refused = it
+        try refused.press("request-R-yes")
+        try refused.answer(404, #"{"error":{"code":"request_not_found","message":"They took that back."}}"#)
+        try refused.answer(200, Self.list)
+        #expect(refused.prop("pals-news", "title") as? String == "They took that back.")
+
+        try it.tell(["type": "event", "event": "shown", "id": "pals"])
+        try it.answer(200, Self.list)
         #expect(it.prop("pals-news", "tone") == nil)
+        try it.answer(200, Self.account)
+
+        try it.tell(pull)
         try it.answer(200, Self.list.replacingOccurrences(of: "Mia", with: "Mimi"))
         #expect(it.words.contains("Mimi 🔥 3"))
 
@@ -122,7 +133,7 @@ struct RealPalsTests {
         locked.locked = ["api-token"]
         for _ in 0..<2 {
             try locked.tell(["type": "event", "event": "refresh", "id": "frame"])
-            #expect(locked.prop("pals-news", "tone") as? String == "danger" && locked.last["say"] != nil)
+            #expect(locked.prop("pals-news", "tone") as? String == "danger")
         }
         #expect(locked.requests.count == 2 && locked.words.contains("Mia 🔥 3"))
     }

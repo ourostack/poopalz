@@ -24,7 +24,7 @@ struct PalList: Page {
     private var offer: Offer?
     private var inviteIsDead = false
     /// What just happened, or couldn't, until the next thing does.
-    private var news: (words: String, isBad: Bool)?
+    private var news: (words: String, isBad: Bool, isAboutList: Bool)?
     private var real = RealPals()
     private var who: YouAndPals.Who?
     /// The phone hasn't said who is here yet.
@@ -216,7 +216,7 @@ struct PalList: Page {
             // There's nobody to ping while they're made up.
             if real.isReal, let job = pushAsking.shown() { return job }
         case .list(let list):
-            if listTrouble != nil, news?.isBad == true { news = nil }
+            if news?.isAboutList == true { news = nil }
             isPulled = false
             take(list, now: now)
         case .noList(let trouble): noList(trouble)
@@ -264,7 +264,7 @@ struct PalList: Page {
         guard isPulled else { return }
         isPulled = false
         // With nobody on the page, it says so where they'd be.
-        if pals.isEmpty, !knowsAll { say = trouble } else { tell(trouble, isBad: true) }
+        if pals.isEmpty, !knowsAll { say = trouble } else { tell(trouble, isBad: true, isAboutList: true) }
     }
 
     private mutating func take(_ list: RealPals.List, now: Date) {
@@ -442,7 +442,7 @@ struct PalList: Page {
         invited.insert(InvitedPerson(id: "@\(handle)", name: name, status: .here), at: place)
     }
 
-    private mutating func tell(_ words: String, isBad: Bool = false) { (news, say) = ((words, isBad), words) }
+    private mutating func tell(_ words: String, isBad: Bool = false, isAboutList: Bool = false) { (news, say) = ((words, isBad, isAboutList), words) }
 
     mutating func takeGo() -> Go? {
         defer { go = nil }
