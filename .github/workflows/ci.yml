@@ -190,6 +190,16 @@ jobs:
         if: always() && hashFiles('build/First.xcresult/Info.plist') != ''
         with: { name: test-results-first-go, path: build/First.xcresult, retention-days: 7 }
 
+  # Two people's first run on two iPhones. A pull request can merge without it, so it asks for a Mac only after the two
+  # required checks above: in the same line, it kept other pull requests' required checks waiting (#579). It runs when those were
+  # left out too, because a change to only the server can break it, and it decides for itself whether the change matters to it.
+  two-phones:
+    name: Two phones
+    permissions: { contents: read, issues: write, pull-requests: read } # a walk that fails after the merge opens an issue
+    needs: [core, app]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    uses: ./.github/workflows/two-phones.yml
+
   # Ouro Feel's tests on the whole iPhone lineup, largest to smallest: Ouro UI's shared workflow builds once and tests on
   # each phone. The iPhone Duo is the Duo tour's (duo-tour.yml). A pull request gets them on one phone, in the app job, and
   # on a shut Duo (feel-duo.yml): from 23 to 27 December 2026 the six found no proven app fault that those two missed (#299).

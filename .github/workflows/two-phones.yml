@@ -6,8 +6,10 @@ name: Two phones
 #
 # GitHub's Macs can't receive a push, so here each phone looks in the app for what the other did. Real pushes are
 # checked by hand on a Mac of ours, with one simulator: api/README.md, "Two phones".
+#
+# On a pull request, ci.yml calls this once the checks it needs to merge are done with their Macs.
 on:
-  pull_request:
+  workflow_call:
   workflow_dispatch:
     inputs:
       walk:
@@ -27,6 +29,7 @@ jobs:
   # A pull request that changes neither the app, the API nor a check takes no Mac. If this fails, the walk runs.
   ask:
     name: Does it change what the walk checks?
+    if: ${{ !cancelled() }} # ci.yml's checks before it may have been left out, and that must not skip this.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { contents: read, issues: read, pull-requests: read }
@@ -73,7 +76,7 @@ jobs:
       backend: WALK_FILMS="$RUNNER_TEMP/two-phones/films" node scripts/walk-api.mjs
       backend-url: http://127.0.0.1:$OURO_BACKEND_PORT/ready
 
-  # A change to only the server can merge hours before this walk gets a Mac, and nobody looks at a merged pull request again.
+  # Most pull requests merge before this walk ends, and nobody looks at a merged pull request again.
   tell:
     name: Open an issue if it failed after the merge
     needs: walk
