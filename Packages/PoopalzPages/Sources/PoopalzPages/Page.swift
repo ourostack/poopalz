@@ -45,6 +45,9 @@ protocol Page {
     /// It's on the cover screen of a phone that is folded shut: an iPhone Duo, or an Android one that folds. Set as the page opens
     /// and before it hears `folded`. Half folded isn't shut, and neither is a phone that doesn't fold. A page that looks the same either way leaves this out.
     var isFoldedShut: Bool { get set }
+    /// For a tab's page that a person can pull down for what's new: whether that's on its way. It hears `refresh` when they do.
+    /// Nothing when there's nothing new to get.
+    var isRefreshing: Bool? { get }
     /// Hears what somebody did, and may ask the host for something.
     mutating func hear(_ event: Event, now: Date) -> Job?
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job?
@@ -70,6 +73,7 @@ protocol Page {
 
 extension Page {
     var isFoldedShut: Bool { get { false } set {} }
+    var isRefreshing: Bool? { nil }
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? { nil }
     func nextChange(after now: Date) -> Date? { nil }
     mutating func passed(now: Date) {}
