@@ -38,6 +38,35 @@ const REPORT_KEYS = [
   "exceptionType", "signal", "exceptionCode", "terminationReason", "hangDurationMilliseconds", "frames",
 ];
 
+/** What an Android or a web report may say besides its kind, its ID and what its error and its frames are called. */
+const PLAIN_SHAPES: Record<string, RegExp> = {
+  environment: /^[a-z]{1,20}$/,
+  appVersion: /^[\w.+-]{1,80}$/,
+  buildNumber: /^[\w.+-]{1,80}$/,
+  osVersion: /^[\w .,:()+-]{1,80}$/,
+  deviceModel: /^[\w .,:()+-]{1,80}$/,
+  timestampBegin: /^\d{4}-\d\d-\d\dT[\d:.]{8,12}Z$/,
+  timestampEnd: /^\d{4}-\d\d-\d\dT[\d:.]{8,12}Z$/,
+};
+
+/**
+ * Whether an Android or a web report says only where the code stopped. An error's own message can quote what somebody typed, and
+ * a page's address can hold an invite's code after its `#`, so neither has a place here: an error is its type, and a file is its name.
+ */
+function saysOnlyWhere(report: Record<string, unknown>): boolean {
+  const { kind, diagnosticId, platform, exceptionType, signal, hangDurationMilliseconds, frames = [], ...rest } = report;
+  const isCount = (value: unknown) => value === undefined || (Number.isSafeInteger(value) && (value as number) >= 0);
+  const fits = (value: unknown, shape: RegExp) => value === undefined || (typeof value === "string" && shape.test(value));
+  return fits(exceptionType, /^[\w.$]{1,200}$/) && isCount(signal) && isCount(hangDurationMilliseconds)
+    && Object.entries(rest).every(([key, value]) => Object.hasOwn(PLAIN_SHAPES, key) && fits(value, PLAIN_SHAPES[key]!))
+    && Array.isArray(frames) && frames.length <= 64 && frames.every((frame) => {
+      if (typeof frame !== "object" || frame === null || Array.isArray(frame)) return false;
+      const { function: name, file, buildId, line, column, offset, ...more } = frame as Record<string, unknown>;
+      return Object.keys(more).length === 0 && [line, column, offset].every(isCount) && fits(file, /^[\w.$+-]{1,200}$/) && fits(buildId, /^[\w-]{1,80}$/)
+        && fits(name, /^(?!.*: )[^/#\r\n\u2028\u2029]{1,300}$/);
+    });
+}
+
 /** Older builds also send `told`, which changes nothing. */
 export async function postEvents(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
@@ -55,7 +84,8 @@ export async function postDiagnostics(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
   onlyKeys(body, REPORT_KEYS);
   const report = JSON.stringify(body);
-  if ((body.kind !== "crash" && body.kind !== "hang") || typeof body.diagnosticId !== "string" || !/^[\w-]{8,80}$/.test(body.diagnosticId) || report.length > 16_384) {
+  if ((body.kind !== "crash" && body.kind !== "hang") || typeof body.diagnosticId !== "string" || !/^[\w-]{8,80}$/.test(body.diagnosticId) || report.length > 16_384
+    || ((body.platform === "android" || body.platform === "web") && !saysOnlyWhere(body))) {
     throw new ApiError(400, "invalid_report", "That isn't a crash or hang report.");
   }
   const db = c.env.DB;
