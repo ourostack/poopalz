@@ -34,12 +34,16 @@ struct Loo: Page {
     /// When a button last became another one.
     private var turned = Date.distantPast
     private var next: Go?
+    /// What the page that opened this calls your drop, so that page hears what it was, however this closes.
+    private let drop: String?
+    private var news: Value?
 
     /// `pal` is whose loo you came in to. Without one it's yours, and `kind` is what you dropped. `people` are the others in
-    /// it, as the server sends them, `pals` is how many you tell, and `name` is yours. With nothing given at all, it's yours
+    /// it, as the server sends them, `pals` is how many you tell, and `name` is yours. `drop` is what your drop is called in the news this sends of it. With nothing given at all, it's yours
     /// with made-up pals, and `/loo?people=12` makes that many.
     init(given: Value, now: Date) {
         host = given["pal"]?.text
+        drop = given["drop"]?.text
         name = given == .nothing ? "Sam" : given["name"]?.text
         pals = given["pals"]?.number.flatMap { Int(exactly: $0) } ?? (given == .nothing ? 2 : 0)
         let others = given == .nothing ? Self.madeUp : given["people"].flatMap { try? JSONDecoder().decode([PlayPerson].self, from: JSONEncoder().encode($0)) } ?? []
@@ -120,12 +124,24 @@ struct Loo: Page {
         return say
     }
 
+    mutating func takeNews() -> Value? {
+        defer { news = nil }
+        return news
+    }
+
+    /// With no `kind` it was a false alarm.
+    private mutating func tell(_ kind: PooType?) {
+        if let drop { news = .fields(["drop": .text(drop), "kind": kind.map { .text($0.rawValue) } ?? .nothing]) }
+    }
+
     private mutating func press(_ button: Button, now: Date) {
         switch button {
         case .meToo, .landing: next = .open("metoo", given: .fields(["pals": .number(Double(pals)), "landing": .flag(button == .landing)]))
         case .bye: next = .back()
         case .flush: ending = .flushed
-        case .falseAlarm: ending = .falseAlarm
+        case .falseAlarm:
+            ending = .falseAlarm
+            tell(nil)
         }
         guard let ending else { return }
         (headline, closes) = (nil, now.addingTimeInterval(1.4))
@@ -135,6 +151,7 @@ struct Loo: Page {
     /// Yours: the one you opened this with, a "me too", or the 🚨 landing.
     private mutating func drop(_ kind: PooType, now: Date) {
         guard let place = people.firstIndex(where: { $0.seat == you }) else { return }
+        tell(kind)
         landed = isBrewing
         (people[place].kind, people[place].poo) = (kind, kind != .warning)
         told = landed && pals != 0 ? "Your pals can see how it ended." : Self.sent(to: pals)
