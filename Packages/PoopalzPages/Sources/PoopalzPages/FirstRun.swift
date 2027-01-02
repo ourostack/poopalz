@@ -530,7 +530,7 @@ struct FirstRun: Page {
     }
 
     private var homeScreen: Node {
-        words("pings-words", "On an iPhone or iPad, pings only come once Poopalz is on your Home Screen. Tap Share, then Add to Home Screen, and open it from there. You'll sign in once more.")
+        words("pings-words", "On an iPhone or iPad, pings only come once Poopalz is on your Home Screen. Tap Share, which can be in the menu by the address bar, then Add to Home Screen, and open it from there. You'll sign in once more.")
     }
 
     private func pingsCard(_ question: String) -> Node {
