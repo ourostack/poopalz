@@ -48,6 +48,8 @@ struct LogBook: Page {
                 madeUp?.remove(id, now: now)
                 (focus, say) = ("log-add", "Deleted from your log.")
             } else if let changed = event.value["entry"].flatMap({ try? JSONDecoder.poopalz.decode(GutLogEntry.self, from: JSONEncoder().encode($0)) }), changed.id == id {
+                // Its new time puts it in its place first.
+                madeUp?.move(id, to: changed.at, now: now)
                 madeUp?.edit(id, now: now) { $0 = changed }
             }
         case ("press", "log-add"):
@@ -141,7 +143,7 @@ struct LogBook: Page {
     private func list(_ log: GutLog, now: Date) -> [Node] {
         let isPrivate = "Your log is private. Poopalz can't read it."
         let top = [
-            Node("Text", "log-private", ["text": .text(log.entries.isEmpty || isUnsaved ? isPrivate : "\(isPrivate) Tap “How it went” to say more about one."), "tone": "muted"]),
+            Node("Text", "log-private", ["text": .text(log.entries.isEmpty || isUnsaved ? isPrivate : "\(isPrivate) Tap one to say how it went."), "tone": "muted"]),
             Node("Screen.Button", "log-add", ["label": "Add one from earlier", "variant": "soft"]),
         ] + (isUnsaved ? [
             Node("Alert", "log-unsaved", ["title": "Not saved", "text": .text(Self.unsaved), "tone": "warning"]),
@@ -171,12 +173,10 @@ struct LogBook: Page {
         let id = Self.id(entry.id)
         let when: [String?] = [clock.time(of: entry.at), entry.dropID.map { _ in "Sent to pals" }, entry.shown?.isEmpty == false ? "🥣 Shown to your inner bowl" : nil]
         let details = details(of: entry)
-        return Node("Stack", "\(id)-row", ["gap": "small"], [
-            Node("Heading", "\(id)-kind", ["text": "\(entry.type.emoji) \(entry.type.name)", "level": 3]),
-            Node("Text", "\(id)-when", ["text": .text(when.compactMap(\.self).joined(separator: " · ")), "tone": "muted"]),
-        ] + (details.isEmpty ? [] : [Node("Text", "\(id)-details", ["text": .text(details)])]) + (isUnsaved ? [] : [
-            Node("Screen.Button", id, ["label": "How it went", "variant": "outline", "size": "sm"]),
-        ]))
+        return Node("Screen.Item", id, [
+            "title": .text(entry.type.name), "description": .text(when.compactMap(\.self).joined(separator: " · ")), "media": .text("\(id)-emoji"), "mediaSize": "icon",
+            "pressable": .flag(!isUnsaved),
+        ], [Node("Text", "\(id)-emoji", ["text": .text(entry.type.emoji)])] + (details.isEmpty ? [] : [Node("Text", "\(id)-details", ["text": .text(details), "tone": "muted"])]))
     }
 
     private func details(of entry: GutLogEntry) -> String {
@@ -203,23 +203,13 @@ struct LogBook: Page {
 /// Add one from earlier: when it was, then the wheel, whose middle adds it once you've picked. It goes back saying the `kind`, when
 /// it was `at`, the `minutes` the clock was ahead of UTC then, and whether your `pals` see it, or nothing when you change your mind.
 struct EarlierPoo: Page {
-    /// The buttons that change the time, and by how many minutes, until core has a part that picks one.
-    private static let steps: [(id: String, label: Prop, minutes: Double)] = [
-        ("earlier-day-back", "Day before", -1440), ("earlier-day-on", "Day after", 1440),
-        ("earlier-hour-back", "1 hour earlier", -60), ("earlier-hour-on", "1 hour later", 60),
-        ("earlier-five-back", "5 min earlier", -5), ("earlier-five-on", "5 min later", 5),
-    ]
-
     private let hasPals: Bool
     private(set) var at: Date
     private var kind = PooType.goodOl
     /// One stray tap on the middle would add one, so it waits for a pick, even of the one it's on.
     private var isPicked = false
     private var showPals = true
-    private var clock = DeviceClock()
-    /// The last change's question to the clock. What to say waits for it, so it's what the page shows.
-    private var changed: String?
-    private var say: String?
+    private var when = WhenButtons("earlier")
     private var go: Go?
 
     init(given: Value, now: Date) {
@@ -230,66 +220,44 @@ struct EarlierPoo: Page {
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
-        case ("shown", _): return ask(now: now)
+        case ("shown", _): return when.ask(about: at, now: now)
         case ("pick", "earlier-wheel"): if let kind = PooType(picked: event) { (self.kind, isPicked) = (kind, true) }
         case ("send", "earlier-wheel"):
             guard isPicked else { break }
             go = .back(said: .fields([
-                "kind": .text(kind.rawValue), "at": .number((at.timeIntervalSince1970 * 1000).rounded()), "minutes": .number(clock.minutes(at: at)), "pals": .flag(hasPals && showPals),
+                "kind": .text(kind.rawValue), "at": .number((at.timeIntervalSince1970 * 1000).rounded()), "minutes": .number(when.clock.minutes(at: at)), "pals": .flag(hasPals && showPals),
             ]))
         case ("press", "earlier-pals"): showPals.toggle()
         case ("press", let id):
-            guard let step = Self.steps.first(where: { $0.id == id }) else { break }
-            at = min(after(step.minutes), now)
-            let job = ask(now: now)
-            changed = job.id
-            return job
+            guard let time = when.time(after: id, from: at, now: now) else { break }
+            at = time
+            return when.ask(about: at, isNew: true, now: now)
         default: break
         }
         return nil
     }
 
-    private func after(_ minutes: Double) -> Date { abs(minutes) == 1440 ? clock.days(minutes / 1440, from: at) : at.addingTimeInterval(minutes * 60) }
-
-    /// It asks about where each button would go too, as a day is longer or shorter when the clocks change. Three days each way, for
-    /// taps that come faster than the answers.
-    private mutating func ask(now: Date) -> Job {
-        clock.ask(about: (-3...3).flatMap { day in [-60, -5, 0, 5, 60].map { at.addingTimeInterval(Double(day * 1440 + $0) * 60) } } + DeviceClock.weekAhead(of: now))
-    }
-
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
-        clock.answer(id, outcome)
-        if id == changed { (changed, say) = (nil, when(now: now)) }
+        when.answer(id, outcome, at: at, now: now)
         return nil
     }
 
-    mutating func takeSay() -> String? {
-        defer { say = nil }
-        return say
-    }
+    mutating func takeSay() -> String? { when.takeSay() }
 
     mutating func takeGo() -> Go? {
         defer { go = nil }
         return go
     }
 
-    func nextChange(after now: Date) -> Date? { clock.isKnown ? clock.midnight(after: now) : nil }
-
-    private func when(now: Date) -> String { "\(clock.title(of: at, asOf: now)), \(clock.time(of: at))" }
+    func nextChange(after now: Date) -> Date? { when.clock.isKnown ? when.clock.midnight(after: now) : nil }
 
     func page(now: Date) -> Node {
-        let isNow = now.timeIntervalSince(at) < 60
-        let steps = stride(from: 0, to: Self.steps.count, by: 2).map { first in
-            Node("Stack", "\(Self.steps[first].id)-row", ["direction": "horizontal", "gap": "small"], Self.steps[first...first + 1].map {
-                Node("Screen.Button", $0.id, ["label": $0.label, "variant": "outline", "size": "sm", "disabled": .flag($0.minutes > 0 && isNow)])
-            })
-        }
         return Node("Stack", "earlier", ["gap": "medium"], [
             Node("Heading", "earlier-title", ["text": "Add one from earlier", "level": 1]),
             Node("Stack", "earlier-when", ["gap": "small"], [
                 Node("Heading", "earlier-when-title", ["text": "When was it?", "level": 3]),
-                Node("Text", "earlier-when-words", ["text": .text(clock.isKnown ? when(now: now) : "About an hour ago")]),
-            ] + steps),
+                Node("Text", "earlier-when-words", ["text": .text(when.clock.isKnown ? when.words(at, now: now) : "About an hour ago")]),
+            ] + when.buttons(at: at, now: now)),
             wheelOfKinds("earlier-wheel", on: kind, action: "Add it", prompt: isPicked ? nil : "Pick one"),
         ] + (hasPals ? [pals] : []) + [Node("Screen.Button", "back", ["label": "Never mind", "variant": "plain"])])
     }

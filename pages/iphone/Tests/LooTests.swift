@@ -23,8 +23,8 @@ import XCTest
         waits(for: "value == '13 on the screen, 1 in the loo'", of: throwing)
         picture(look)
         press("Flush 🚽")
-        // It says so for a moment, and closes by itself.
-        see(app.staticTexts["To all 2 pals"])
+        // Then it closes by itself, to first run, whose text field waits for ouro-ui-apple#949.
+        see(app.staticTexts["Flushed! 🚽"])
         app.open(URL(string: "poopalz-pages://open/loo?people=12")!)
         seeFaces("Here: you, Maya, having a coffee one, Felix, Priya, phone away, 4 of Felix's pals, Maya's pal, and 3 others")
         picture("\(look)-crowd")

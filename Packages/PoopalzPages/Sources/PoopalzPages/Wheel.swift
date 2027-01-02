@@ -169,12 +169,17 @@ struct Wheel: Page {
         if YouAndPals.isMine(id) {
             let next = mine.answer(id, outcome)
             takeMine()
+            if mine.isSignedOut {
+                go = Leaving.go(.ended)
+                return nil
+            }
             guard isComingUp, !mine.isReading else { return next ?? fetch() }
             isComingUp = false
             return keep() ?? pushAsking.shown() ?? fetch()
         }
         if PalNews.isMine(id) {
             news.answer(id, outcome)
+            if news.isSignedOut { go = Leaving.go(.ended) }
             return nil
         }
         guard let kept = Kept(rawValue: id) else { return pushAsking.answer(id, outcome) ?? fetch() }

@@ -31,6 +31,10 @@ object Export : PageJob {
             "times" -> times(context, numbers(asked["at"]))
             "csv" -> share(context, asked, "text/csv") { it.write("${asked["text"]}".encodeToByteArray()) }
             "pdf" -> share(context, asked, "application/pdf") { pdf(asked, it) }
+            "forget" -> withContext(Dispatchers.IO) {
+                forget(context)
+                null
+            }
             else -> throw OuroJobFailed(OuroJobFailure.Unsupported)
         }
     }

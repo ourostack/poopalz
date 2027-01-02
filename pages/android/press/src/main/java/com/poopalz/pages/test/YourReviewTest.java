@@ -82,8 +82,8 @@ public class YourReviewTest {
             assertFalse("where you went can be shared", phone.hasObject(By.text("Share this one")));
             picture(look + "-places");
             press("Close");
-            // Drop, which the app starts with.
-            see(By.text("To all 2 pals"));
+            // First run, which the app starts with while nobody is signed in.
+            see(By.text("Say hi to the pals"));
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
             App.clear(phone);
         }

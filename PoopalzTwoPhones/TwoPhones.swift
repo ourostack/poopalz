@@ -941,7 +941,12 @@ final class TwoPhones: XCTestCase {
         if notNow.exists { try tap(phone, "pooping.notNow") }
     }
 
-    @MainActor private func openTab(_ phone: OuroPhone, _ name: String) throws { try phone.tap(app.tabBars.buttons[name], "the \(name) tab", timeout: patience) }
+    /// iOS's tab bar can list each tab twice for a moment, and a tap on "the" tab fails then (#824).
+    @MainActor private func openTab(_ phone: OuroPhone, _ name: String) throws {
+        let tabs = app.tabBars.buttons.matching(NSPredicate(format: "label == %@", name)), end = Date.now.addingTimeInterval(patience)
+        while Date.now < end, tabs.count != 1 { usleep(200_000) }
+        try phone.tap(tabs.element(boundBy: 0), "the \(name) tab", timeout: patience)
+    }
 
     /// Asks scripts/walk-api.mjs until it has an answer.
     private nonisolated static func ask(_ path: String, port: Int, for time: TimeInterval = 180, or problem: String) async throws -> String {

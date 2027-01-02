@@ -102,7 +102,7 @@ final class SitePicturesUITests: XCTestCase {
         try onlyForPictures()
         let app = launch()
         XCTAssertTrue(app.buttons["wheel.drop"].firstMatch.waitForExistence(timeout: patience), "the wheel didn't open")
-        open(tab, in: app)
+        openTab(tab, in: app)
         return app
     }
 
@@ -139,7 +139,7 @@ final class SitePicturesUITests: XCTestCase {
         take("wheel\(suffix)")
 
         // "The Toilet, the app's feed, with drops from three pals". Before the drop, or yours would be in it.
-        open("Feed", in: app)
+        openTab("Feed", in: app)
         let react = app.buttons["feed.react"].firstMatch
         XCTAssertTrue(react.waitForExistence(timeout: patience), "the feed is empty")
         waitUntilStill(react)
@@ -149,7 +149,7 @@ final class SitePicturesUITests: XCTestCase {
         take("toilet\(suffix)")
 
         // "Your log: a week of poos, with the shape beside two of them"
-        open("Me", in: app)
+        openTab("Me", in: app)
         let log = app.descendants(matching: .any)["me.log"].firstMatch
         XCTAssertTrue(log.waitForExistence(timeout: patience), "Me has no way to the log")
         waitUntilStill(log)
@@ -170,7 +170,7 @@ final class SitePicturesUITests: XCTestCase {
         XCTAssertTrue(shape.waitForNonExistence(timeout: patience), "the poo didn't close")
 
         // "The app saying Dropped! and that three pals have been told"
-        open("Drop", in: app)
+        openTab("Drop", in: app)
         pressSend(in: app)
         let flush = app.buttons["celebration.done"]
         XCTAssertTrue(flush.waitForExistence(timeout: patience), "nothing was sent")
@@ -178,13 +178,6 @@ final class SitePicturesUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "3 pals")).firstMatch.exists, "it doesn't say three pals were told")
         take("dropped\(suffix)")
         app.terminate()
-    }
-
-    private func open(_ name: String, in app: XCUIApplication) {
-        let tab = app.tabBars.buttons[name]
-        tab.tap()
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: tab)
-        XCTAssertEqual(XCTWaiter().wait(for: [selected], timeout: patience), .completed, "the \(name) tab didn't open")
     }
 
     /// Two pictures the same, one after the other, so nothing is caught as it moves.

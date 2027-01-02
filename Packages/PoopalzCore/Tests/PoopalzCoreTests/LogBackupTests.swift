@@ -671,6 +671,21 @@ struct Vectors: Decodable {
         #expect(two.backup.status == .saved)
     }
 
+    /// This phone has never synced, so the Stop is the first it hears of the backup.
+    @Test func aStopWhoseAnswerGotLostStaysOff() async throws {
+        let (api, keys) = (FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x")), MemoryLogKeyStore())
+        let (one, two) = (Phone(api, keys), Phone(api, keys))
+        one.drop()
+        await one.sync()
+        two.drop()
+        await api.loseNextDeletesAnswer()
+        await #expect(throws: (any Error).self) { try await two.backup.turnOff(accountID: account) }
+        #expect(await api.lockedLog == nil)
+        await two.sync()
+        #expect(two.backup.status == .off)
+        #expect(await api.lockedLog == nil)
+    }
+
     @Test func aHeldAnswerIsLetGoByItself() async throws {
         let api = FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x"))
         await api.holdBackups(true, limit: .milliseconds(50))
