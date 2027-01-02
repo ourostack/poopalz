@@ -33,7 +33,8 @@ import XCTest
         // A button that has just turned into another one does nothing for a second.
         Thread.sleep(forTimeInterval: 1.2)
         press("Sign out")
-        see(app.staticTexts["Who goes there?"])
+        // It leads to signing in, whose text field waits for ouro-ui-apple#949.
+        XCTAssertTrue(app.staticTexts["Your log, your business"].waitForNonExistence(timeout: 30), "signing out stayed on the page")
         app.open(URL(string: "poopalz-pages://open/settings?show=sources")!)
         see(app.staticTexts["Where our health facts come from"])
         picture("\(look)-sources")

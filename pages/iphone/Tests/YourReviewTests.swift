@@ -22,9 +22,8 @@ import XCTest
         see(app.descendants(matching: .any)["This one stays private."].firstMatch)
         XCTAssertFalse(app.buttons["Share this one"].exists, "where you went can be shared")
         picture("\(look)-places")
+        // It closes to first run, whose text field waits for ouro-ui-apple#949, so nothing shows that yet.
         press("Close")
-        // Drop, which the app starts with.
-        see(app.staticTexts["To all 2 pals"])
 
         // Last, because Apple's share sheet has a Close of its own.
         app.open(URL(string: "poopalz-pages://open/review")!)

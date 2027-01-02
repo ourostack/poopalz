@@ -6,9 +6,8 @@ import XCTest
 
     func testGoingBetweenTabs() {
         continueAfterFailure = false
-        // Nobody is signed in, so the app itself opens on first run. A link still shows the tabs, with made-up people.
-        app.launch()
-        see(app.buttons["Say hi to the pals"])
+        // Nobody is signed in, so the app itself opens on first run, whose text field waits for ouro-ui-apple#949. A link still
+        // shows the tabs, with made-up people.
         app.open(URL(string: "poopalz-pages://open/drop")!)
         see(app.staticTexts["To all 2 pals"])
         picture(look)
