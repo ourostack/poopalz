@@ -29,8 +29,11 @@ press() {
   xcrun simctl uninstall "$phone" com.poopalz.pages 2> /dev/null || true
   run="build/$look-$name.xcresult"
   TEST_RUNNER_LOOK="$look" xcodebuild test-without-building -quiet -xctestrun "$made" -destination "id=$phone" -only-testing:"PagesTests/$2" -resultBundlePath "$run" || result=$?
-  [ -d "$run" ] || exit "$result"
-  xcrun xcresulttool get test-results summary --path "$run" | jq -r --arg run "$look $name" '"\($run): \(.passedTests) passed, \(.failedTests) failed", (.testFailures[]? | .failureText)'
+  [ -d "$run" ] || { echo "$look $name left no result." >&2; exit 1; }
+  xcrun xcresulttool get test-results summary --path "$run" > "build/$look-$name.json"
+  jq -r --arg run "$look $name" '"\($run): \(.passedTests) passed, \(.failedTests) failed", (.testFailures[]? | .failureText)' "build/$look-$name.json"
+  # Xcode is also content when it found no such test, or skipped it.
+  jq -e '.passedTests == 1 and .failedTests == 0' "build/$look-$name.json" > /dev/null || result=1
   xcrun xcresulttool export attachments --path "$run" --output-path "build/$look-$name"
   # A test that was skipped, or has no pictures, may leave no list of them.
   [ -f "build/$look-$name/manifest.json" ] || return 0

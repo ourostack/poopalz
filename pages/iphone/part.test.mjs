@@ -29,12 +29,24 @@ test("no part has more to do than another by more than its longest press", () =>
 
 test("more pages get more parts", () => assert.ok(count([...all, ...all]) > count(all)));
 
-test("a file without a test stops it", () => {
-  const empty = mkdtempSync(join(tmpdir(), "part-"));
+function write(files) {
+  const made = mkdtempSync(join(tmpdir(), "part-"));
   try {
-    writeFileSync(join(empty, "NoneTests.swift"), "final class NoneTests: XCTestCase {\n}\n");
-    assert.throws(() => presses(empty), /NoneTests.swift has no tests/);
+    for (const [file, words] of Object.entries(files)) writeFileSync(join(made, file), words);
+    return presses(made).map(name);
   } finally {
-    rmSync(empty, { recursive: true });
+    rmSync(made, { recursive: true });
   }
+}
+
+test("a test on one line doesn't hide the next, and a file of helpers has none", () => {
+  const wheel = "  func testStandingStill() {\n  }\n";
+  const two = "  func testOne() { one() }\n  @MainActor func testTwo() async throws\n  {\n  }\n";
+  assert.deepEqual(write({ "WheelTests.swift": wheel, "TwoTests.swift": two, "Help.swift": "func wait() {\n}\n" }), [
+    "light TwoTests/testOne", "dark TwoTests/testOne", "light TwoTests/testTwo", "dark TwoTests/testTwo", "still-light WheelTests/testStandingStill",
+  ]);
+});
+
+test("it stops when the one for Reduce Motion has gone", () => {
+  assert.throws(() => write({ "WheelTests.swift": "  func testStill() {\n  }\n" }), /testStandingStill is gone/);
 });

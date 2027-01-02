@@ -16,14 +16,17 @@ const STILL = ["WheelTests/testStandingStill"];
 export function presses(folder) {
   const all = [];
   for (const file of readdirSync(folder).filter((name) => name.endsWith(".swift")).sort()) {
-    const tests = [...readFileSync(join(folder, file), "utf8").matchAll(/^( *)func (test\w*)\(.*\n([\s\S]*?)^\1\}/gm)];
-    if (!tests.length) throw new Error(`${file} has no tests`);
-    for (const [, , name, body] of tests) {
+    // From one test's name to the next function, so one that's written another way may be timed wrong but is never left out.
+    const [, ...functions] = readFileSync(join(folder, file), "utf8").split(/\bfunc (?=\w)/);
+    for (const body of functions) {
+      const name = /^test\w*/.exec(body)?.[0];
+      if (!name) continue;
       const test = `${file.slice(0, -".swift".length)}/${name}`;
-      const seconds = 12 + body.split("\n").filter((line) => line.trim() && !line.trim().startsWith("//")).length;
+      const seconds = 12 + body.split("\n").slice(1).filter((line) => line.trim().length > 1 && !line.trim().startsWith("//")).length;
       for (const look of STILL.includes(test) ? ["still-light"] : ["light", "dark"]) all.push({ look, test, seconds });
     }
   }
+  for (const test of STILL) if (!all.some((press) => press.test === test)) throw new Error(`${test} is gone. Name its new place in STILL.`);
   return all;
 }
 

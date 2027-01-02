@@ -200,7 +200,8 @@ jobs:
         with:
           name: iphone-part-${{ matrix.part }}
           path: pages/iphone/pictures
-          retention-days: 1
+          if-no-files-found: error
+          retention-days: 14 # as long as the parts can be run again
       # What was on the screen when a press failed, in words and as a film.
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -215,7 +216,8 @@ jobs:
   iphone:
     name: Shared pages (iPhone)
     needs: [changes, iphone-part]
-    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' && needs.iphone-part.result != 'cancelled' }}
+    # On main, a part is cancelled when a newer push takes its place, and that push has the answer.
+    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' && (github.event_name == 'pull_request' || needs.iphone-part.result != 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
