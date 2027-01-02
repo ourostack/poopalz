@@ -24,8 +24,14 @@ struct HowItWent: Page {
     private var isUnsaved = false
     /// Done was pressed while a change was on its way to the phone.
     private var isClosing = false
-    /// What a pal can see of it has changed since it was last put in `toShow`, and whether that is going on.
-    private var isToShow = false, isQueueing = false
+    /// What its pals don't have yet, which today's app keeps in a list of each until they do.
+    private enum Owed: String { case details = "toShow", time = "toMove" }
+    /// Changed since it was last put in those lists, and the list it's being put in.
+    private var owed: Set<Owed> = [], queueing: Owed?
+    private var when = WhenButtons("how")
+    private var isMoving = false
+    /// It has another time than the clock was last asked about, and whether you changed it.
+    private var asksClock = true, isMoved = false
     private var focus: String?
     private var say: String?
     private var go: Go?
@@ -61,8 +67,10 @@ struct HowItWent: Page {
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
         switch (event.name, event.id) {
-        case ("shown", _), ("press", "how-retry"): return madeUp == nil ? yours.shown() : nil
-        case ("press", "how-done"): return done()
+        case ("shown", _), ("press", "how-retry"):
+            asksClock = true
+            return madeUp == nil ? yours.shown() : askClock(now: now)
+        case ("press", "how-done"): return done(now: now)
         case ("pick", "how-shapes"):
             guard let entry, let type = event.value["option"]?.text.flatMap({ Int($0) }).flatMap(BristolType.init) else { break }
             let bristol = entry.bristol == type ? nil : type
@@ -79,11 +87,13 @@ struct HowItWent: Page {
             focus = "how-bowl-pick"
             madeUp?.setBowl(Set(picked), now: now)
             show(Set(picked), now: now)
+        case ("press", "how-move"): (isMoving, focus) = (true, "how-day-back")
         case ("press", "how-delete"): if madeUp != nil { (isDeleting, focus, say) = (true, "how-delete-no", "Delete this poo? \(whatGoes)") }
         case ("press", "how-delete-no"): (isDeleting, focus) = (false, "how-delete")
         case ("press", "how-delete-yes"): if isDeleting { go = .back(said: .fields(["deleted": .flag(true)])) }
         case ("press", let id):
             guard let entry else { break }
+            if !asking, let time = when.time(after: id, from: entry.at, now: now) { return move(to: time, now: now) }
             if let notice = notices.first(where: { Self.id($0) == id }) {
                 let isOn = entry.notices.contains(notice)
                 return change(now: now) { $0.notices = isOn ? $0.notices.subtracting([notice]) : $0.notices.union([notice]) }
@@ -103,8 +113,27 @@ struct HowItWent: Page {
             madeUp?.edit(id, now: now, how)
             return nil
         }
-        isToShow = isToShow || entry?.shown?.isEmpty == false
+        if entry?.shown?.isEmpty == false { owed.insert(.details) }
         return yours.change { $0.edit(id, now: now, how) }
+    }
+
+    /// Your pals see the new time, and nobody is pinged.
+    private mutating func move(to time: Date, now: Date) -> Job? {
+        let id = id
+        (asksClock, isMoved) = (true, true)
+        guard madeUp == nil else {
+            madeUp?.move(id, to: time, now: now)
+            return askClock(now: now)
+        }
+        owed.insert(.time)
+        return yours.change { $0.move(id, to: time, now: now) }
+    }
+
+    /// The time is asked about last, as nothing waits for it.
+    private mutating func askClock(now: Date) -> Job? {
+        guard !asking, asksClock, let entry else { return nil }
+        defer { (asksClock, isMoved) = (false, false) }
+        return when.ask(about: entry.at, isNew: isMoved, now: now)
     }
 
     /// Whom an earlier try didn't reach says nothing about this one.
@@ -115,48 +144,52 @@ struct HowItWent: Page {
     }
 
     /// A page that closes loses what the phone doesn't have yet, so it waits for that. Once it has said "Not saved" and isn't trying again, it closes.
-    private mutating func done() -> Job? {
+    private mutating func done(now: Date) -> Job? {
         if madeUp != nil {
             let saved = entry.flatMap { try? JSONDecoder().decode(Value.self, from: JSONEncoder.poopalz.encode($0)) }
             go = .back(said: .fields(["entry": saved ?? .nothing]))
-        } else if isUnsaved && !yours.isBusy && !isQueueing || yours.state != .open {
+        } else if isUnsaved && !yours.isBusy && queueing == nil || yours.state != .open {
             go = .back()
         } else {
             isClosing = true
-            return next()
+            return next(now: now)
         }
         return nil
     }
 
     mutating func answer(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
         switch id {
-        case "how-to-show":
-            var drops: [Value]? = if case .value(let value, _) = outcome { value.list ?? [] } else { outcome == .failed("missing") ? [] : nil }
-            if let drop = entry?.dropID, drops?.contains(.text(drop)) == false {
-                drops?.append(.text(drop))
-                return toShow("setting-write", as: "how-to-show-more", ["value": .list(drops ?? [])])
+        case "how-owed":
+            guard let queueing else { return nil }
+            var all: [Value]? = if case .value(let value, _) = outcome { value.list ?? [] } else { outcome == .failed("missing") ? [] : nil }
+            if let name = name(for: queueing), all?.contains(.text(name)) == false {
+                all?.append(.text(name))
+                return list(queueing, "setting-write", as: "how-owed-more", ["value": .list(all ?? [])])
             }
-            isToShow = isToShow || drops == nil
-            isQueueing = false
-            return next(isOwed: drops == nil)
-        case "how-to-show-more":
-            let isOwed = if case .value = outcome { false } else { true }
-            isToShow = isToShow || isOwed
-            isQueueing = false
-            return next(isOwed: isOwed)
+            return queued(all != nil, now: now)
+        case "how-owed-more": return queued({ if case .value = outcome { true } else { false } }(), now: now)
         default:
-            guard YourLog.isMine(id) else { return nil }
-            return yours.answer(id, outcome) ?? next()
+            guard YourLog.isMine(id) else {
+                if let entry { when.answer(id, outcome, at: entry.at, now: now) }
+                return nil
+            }
+            return yours.answer(id, outcome) ?? next(now: now)
         }
     }
 
-    /// What's left once the phone has answered: the pals who can see it see the change too, and then it can close.
-    /// `isOwed` when the phone just couldn't keep that they're owed it.
-    private mutating func next(isOwed: Bool = false) -> Job? {
-        guard !yours.isBusy, !isQueueing else { return nil }
+    private mutating func queued(_ isKept: Bool, now: Date) -> Job? {
+        if !isKept, let queueing { owed.insert(queueing) }
+        queueing = nil
+        return next(isLost: !isKept, now: now)
+    }
+
+    /// What's left once the phone has answered: the pals who can see it see the change too, and then it can close. `isLost` when
+    /// the phone just couldn't keep that they're owed it.
+    private mutating func next(isLost: Bool = false, now: Date) -> Job? {
+        guard !yours.isBusy, queueing == nil else { return nil }
         noteOld()
         let wasUnsaved = isUnsaved
-        isUnsaved = yours.isUnsaved || isOwed
+        isUnsaved = yours.isUnsaved || isLost
         // Deleted on another page, or somebody else's by now.
         if yours.state == .nobody || yours.state == .open && entry == nil {
             go = .back()
@@ -165,19 +198,25 @@ struct HowItWent: Page {
         if isUnsaved {
             if !wasUnsaved || isClosing { say = "Not saved. \(Self.unsaved)" }
             isClosing = false
+            return askClock(now: now)
+        }
+        if let kind = owed.first(where: { name(for: $0) != nil }) {
+            owed.remove(kind)
+            queueing = kind
+            return list(kind, "setting-read", as: "how-owed")
+        }
+        if isClosing {
+            go = .back()
             return nil
         }
-        if isToShow, entry?.dropID != nil {
-            (isToShow, isQueueing) = (false, true)
-            return toShow("setting-read", as: "how-to-show")
-        }
-        if isClosing { go = .back() }
-        return nil
+        return askClock(now: now)
     }
 
-    /// The drops whose pals don't have the newest details yet, which today's app keeps until they do.
-    private func toShow(_ kind: String, as id: String, _ more: [String: Value] = [:]) -> Job {
-        Job(id: id, work: .ask(kind: kind, input: .fields(more.merging(["key": .text("poopalz.toShow.\(yours.id ?? "")")]) { $1 })))
+    /// What it's called in that list. Nil when no pal was ever told. One still on its way has the old time, so it's owed that too.
+    private func name(for kind: Owed) -> String? { kind == .details ? entry?.dropID : id.uuidString }
+
+    private func list(_ kind: Owed, _ job: String, as id: String, _ more: [String: Value] = [:]) -> Job {
+        Job(id: id, work: .ask(kind: job, input: .fields(more.merging(["key": .text("poopalz.\(kind.rawValue).\(yours.id ?? "")")]) { $1 })))
     }
 
     private static let unsaved = "Your phone couldn’t save your log. Free up some space, then tap “Try again” before you leave this page."
@@ -189,7 +228,7 @@ struct HowItWent: Page {
 
     mutating func takeSay() -> String? {
         defer { say = nil }
-        return say
+        return say ?? when.takeSay()
     }
 
     mutating func takeGo() -> Go? {
@@ -225,7 +264,7 @@ struct HowItWent: Page {
         (isUnsaved ? [
             Node("Alert", "how-unsaved", ["title": "Not saved", "text": .text(Self.unsaved), "tone": "warning"]),
             button("how-retry", "Try again", ["variant": "outline", "size": "sm"]),
-        ] : []) + badges(entry) + [shapes(entry), noticed(entry), ate(entry, now: now)] + bowl(entry) + [
+        ] : []) + (asking ? [] : [time(entry, now: now)]) + badges(entry) + [shapes(entry), noticed(entry), ate(entry, now: now)] + bowl(entry) + [
             Node("Text", "how-private", ["text": "Your log is private. Poopalz can't read it.", "tone": "muted"]),
         ] + (madeUp == nil ? [] : [delete])
     }
@@ -235,6 +274,15 @@ struct HowItWent: Page {
         calendar.timeZone = .gmt
         return calendar
     }()
+
+    private func time(_ entry: GutLogEntry, now: Date) -> Node {
+        section("how-when", "When was it?", [
+            Node("Text", "how-when-words", ["text": .text(when.clock.isKnown ? when.words(entry.at, now: now) : timeAgo(entry.at, now: now, calendar: Self.calendar))]),
+        ] + (isMoving ? [] : [button("how-move", "Change the time", ["variant": "outline", "size": "sm"])]),
+                (isMoving ? when.buttons(at: entry.at, now: now) : []) + (entry.dropID == nil ? [] : [
+                    Node("Text", "how-when-pals", ["text": "Change it and your pals see the new time. Nobody gets a ping.", "tone": "muted"]),
+                ]))
+    }
 
     private func badges(_ entry: GutLogEntry) -> [Node] {
         guard asking, !entry.earned.isEmpty else { return [] }

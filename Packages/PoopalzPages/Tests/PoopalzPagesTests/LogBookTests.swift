@@ -252,10 +252,11 @@ import Testing
         guard case .open("how", let given)? = page.takeGo() else { Issue.record("it opened nothing"); return }
         var how = HowItWent(given: given, now: now)
         _ = how.hear(Event(id: "how-shapes", name: "pick", value: .fields(["option": "6"])), now: now)
+        _ = press(&how, "how-day-back")
         _ = press(&how, "how-done")
         guard case .back(let said)? = how.takeGo() else { Issue.record("it stayed"); return }
         _ = page.hear(Event(id: "how", name: "returned", value: said), now: now)
-        #expect(page.log?.entries.first { $0.id == mine.id }?.bristol == .six && page.log?.entries.count == 2)
+        #expect(page.log?.entries.first { $0.id == mine.id }?.bristol == .six && page.log?.entries.map(\.at) == [-86_460, -120].map(now.addingTimeInterval))
     }
 
     /// What EarlierPoo says.
