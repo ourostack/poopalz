@@ -187,10 +187,11 @@ jobs:
   android:
     name: Shared pages (Android)
     needs: [changes, android-part]
-    # It runs when a part failed or never started, and fails then: a required check that's skipped counts as passed.
-    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
+    # It runs whatever became of the parts, even when somebody cancelled them: a required check that's skipped counts as passed.
+    if: ${{ always() && needs.changes.outputs.pages != 'no' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions: { contents: read, pull-requests: read }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -207,8 +208,22 @@ jobs:
           path: pages/android/pictures
           retention-days: 14
       - name: Did every part pass?
-        run: test "${{ needs.android-part.result }}" = success
-      - run: pages/look.sh seen android
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS: ${{ needs.android-part.result }}
+          PULL: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo "The parts: $PARTS"
+          [ "$PARTS" != success ] || exit 0
+          # A newer push ends this run, and its own run has the answer, so nothing is wrong here.
+          if [ "$PARTS" != failure ] && [ -n "$PULL" ]; then
+            now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL" --jq .head.sha)
+            if [ -n "$now" ] && [ "$now" != "$HEAD" ]; then echo "A newer push took this one's place."; exit 0; fi
+          fi
+          exit 1
+      - if: needs.android-part.result == 'success'
+        run: pages/look.sh seen android
 
   iphone:
     name: Shared pages (iPhone)
