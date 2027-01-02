@@ -488,7 +488,7 @@ import Testing
         #expect(said("drop-brewing", wheel) == "One brewing? Warn them\u{00A0}🚨" && said("drop-line", wheel) != nil)
         var sending = wheel
         send(&sending)
-        #expect(sending.takeGo() == .open("loo", given: .fields(["kind": "goodOl", "pals": .number(-1), "name": "Riley"])))
+        #expect(sending.takeGo() == .open("loo", given: .fields(["kind": "goodOl", "pals": .number(-1), "name": "Riley", "drop": "1"])))
         press("drop-pal-kim", &wheel)
         #expect(said("drop-who", wheel) == (kept == nil ? "To all your pals" : "To Kim"))
         serve(shown(&wheel), &wheel, &phone, server: #"{"pals":[]}"#)
@@ -586,6 +586,15 @@ import Testing
         #expect(try news(wheel) == [])
     }
 
+    @Test func aLateAnswerIsNotForWhoeverSignedInMeanwhile() throws {
+        var phone = signedIn(), wheel = Wheel(given: .nothing, now: now)
+        serve(shown(&wheel), &wheel, &phone, server: kimAndLee)
+        phone = signedIn("noa")
+        serve(wheel.hear(Event(id: "drop", name: "again"), now: now), &wheel, &phone)
+        _ = wheel.answer("visits-1", answered(feed(item("lee", 5))), now: now)
+        #expect(try news(wheel) == [])
+    }
+
     /// A late one may be about whoever was here before.
     @Test func whenTheServerDoesntKnowYouItSignsOnlyYouOut() throws {
         let refused = Outcome.value(.fields(["status": .number(401), "body": .number(0)]), bytes: [Data("{}".utf8)])
@@ -645,6 +654,11 @@ import Testing
             }
             if case .ask("App.Pings", _, _) = job.work {
                 next = wheel.answer(job.id, phone["pings"].map { .value(.fields(["pings": $0]), bytes: []) } ?? .failed("unsupported"), now: now)
+                continue
+            }
+            // `OutgoingTests` has a phone that keeps files.
+            if case .ask(let kind, _, _) = job.work, kind.hasPrefix("file-") || ["App.Export", "App.SendAsleep"].contains(kind) {
+                next = wheel.answer(job.id, .failed("unsupported"), now: now)
                 continue
             }
             guard case .ask(let kind, let input, _) = job.work, let key = input["key"]?.text else { Issue.record("asked for \(job)"); return nil }

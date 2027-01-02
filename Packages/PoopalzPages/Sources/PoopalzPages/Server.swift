@@ -37,6 +37,9 @@ extension Outcome {
         }
     }
 
+    /// Our server said something, whatever it was.
+    var hasReply: Bool { reply != nil }
+
     func read<Answer: Decodable>(_ type: Answer.Type, by decoder: JSONDecoder = JSONDecoder()) -> Answer? {
         guard let reply, 200..<300 ~= reply.status else { return nil }
         return try? decoder.decode(type, from: reply.body)

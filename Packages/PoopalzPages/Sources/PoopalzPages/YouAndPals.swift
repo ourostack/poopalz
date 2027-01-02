@@ -32,6 +32,9 @@ struct YouAndPals {
     /// Our server doesn't know them any more, or this phone has no token of theirs, so the page goes to `Leaving`.
     private(set) var isSignedOut = false
 
+    /// Whether that's the answer to `fetch`.
+    func isFetched(_ id: String) -> Bool { id == self.id(.pals) }
+
     private enum Step: String, CaseIterable { case account, kept, token, pals }
     /// Each look has its own, so a late answer to an older one, maybe about somebody else, changes nothing.
     private var round = 0
