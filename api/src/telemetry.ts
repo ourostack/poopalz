@@ -24,8 +24,6 @@ const EVENTS = [
 ];
 /** "Somebody used the loo again, two weeks after their first time." The phone works that out, and says it once. */
 const COMING_BACK = /^(first|again_w[1248])_(app|loo|drawing)$|^used_this_week$/;
-/** What somebody did, whether it worked and roughly how long it took. The app names them in `ProductEvent.did`. */
-const DID = /^did\.drop-log\.(worked|failed|cancelled)\.(under_300ms|under_1s|under_3s|under_10s|longer)$/;
 /** What's being tried, and what each version may count. The app reads the same files. */
 const TRIED = new Set([poopingLines as Experiment].flatMap(tryNames));
 /**
@@ -42,7 +40,7 @@ const REPORT_KEYS = [
 export async function postEvents(c: Ctx): Promise<Response> {
   const body = await readJson(c.request);
   onlyKeys(body, ["name", "build", "told"]);
-  if (!EVENTS.includes(body.name as string) && !COMING_BACK.test(String(body.name)) && !DID.test(String(body.name)) && !TRIED.has(body.name as string)) throw new ApiError(400, "invalid_event", "The app doesn't count that.");
+  if (!EVENTS.includes(body.name as string) && !COMING_BACK.test(String(body.name)) && !TRIED.has(body.name as string)) throw new ApiError(400, "invalid_event", "The app doesn't count that.");
   if (typeof body.build !== "string" || !/^[0-9.]{1,20}$/.test(body.build)) throw new ApiError(400, "invalid_build", "build must be a build number.");
   await enforce(c.env.DB, [[LIMITS.telemetryPerIp, clientIp(c.request)]]);
   await addOne(c.env.DB, body.name as string, body.build);
