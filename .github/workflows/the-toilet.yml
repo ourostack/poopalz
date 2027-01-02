@@ -63,6 +63,7 @@ jobs:
       - run: node --test pages/lists.test.mjs
       - run: swift test --build-system native --package-path Packages/PoopalzPages
       - run: swift test --build-system native --package-path Packages/PoopalzLog
+      - run: node --test pages/android/part.test.mjs
 
   web:
     name: Shared pages (web)
@@ -93,18 +94,26 @@ jobs:
           path: sites/app/pictures
           retention-days: 14
 
-  android:
-    name: Shared pages (Android)
+  # The presses are dealt out over several emulators (pages/android/part.mjs), and the last of these three jobs puts them together.
+  android-build:
+    name: Build for Android
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
+      - id: parts
+        name: How many emulators do the presses need?
+        run: |
+          parts=$(node pages/android/part.mjs count)
+          echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
       - run: pages/swift.sh android
       - name: Get Android's own build kit
         run: |
@@ -118,12 +127,44 @@ jobs:
           pages/android/swift.sh x86_64
           pages/android/locks.sh build
           cd pages/android && ./gradlew --no-daemon -q :app:assembleRelease :press:assemblePress
+      - name: Pack what the emulators need
+        run: tar -cf "$RUNNER_TEMP/built.tar" .build/log-android/phone pages/android/app/build/outputs/apk/release pages/android/press/build/outputs/apk/press
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-built
+          path: ${{ runner.temp }}/built.tar
+          if-no-files-found: error
+          retention-days: 14 # as long as the parts can be run again
+
+  android-part:
+    name: Press on Android (${{ matrix.part }})
+    needs: android-build
+    if: ${{ !cancelled() && needs.android-build.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.android-build.outputs.parts) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-built
+          path: ${{ runner.temp }}
+      - run: tar -xf "$RUNNER_TEMP/built.tar"
       - name: Let the emulator use the machine's own virtual processor
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: Press a reaction
+      - name: Press this part's pages
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
         with:
           api-level: 34
           arch: x86_64
@@ -131,14 +172,43 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: -no-window -no-snapshot -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none
           # swiftshader_indirect, the runner's usual way of drawing, crashes the emulator as the review's cards slide (#779).
-          # adb waits forever for an emulator that has died. The presses take about 12 minutes, and press.sh ends one that's stuck.
-          script: bash pages/android/locks.sh run && timeout -k 30 1800 bash pages/android/press.sh
+          # adb waits forever for an emulator that has died. A part presses for about four minutes, and press.sh ends one that's stuck.
+          # The log's own tests need a phone too, and the first part has it.
+          script: |
+            case "$PART" in 1/*) bash pages/android/locks.sh run ;; esac
+            timeout -k 30 1200 bash pages/android/press.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-part-${{ matrix.part }}
+          path: pages/android/pictures
+          retention-days: 14
+
+  android:
+    name: Shared pages (Android)
+    needs: [changes, android-part]
+    # It runs when a part failed or never started, and fails then: a required check that's skipped counts as passed.
+    if: ${{ !cancelled() && needs.changes.outputs.pages != 'no' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: android-part-*
+          path: pages/android/pictures
+          merge-multiple: true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android
           path: pages/android/pictures
           retention-days: 14
+      - name: Did every part pass?
+        run: test "${{ needs.android-part.result }}" = success
+      - run: pages/look.sh seen android
 
   iphone:
     name: Shared pages (iPhone)
