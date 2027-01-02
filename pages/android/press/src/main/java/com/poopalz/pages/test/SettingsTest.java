@@ -83,6 +83,13 @@ public class SettingsTest {
             see("Only on iPhone");
             press("Back");
             see("Your log, your business");
+            // Nobody is signed in here, so our server hears nothing.
+            press("Sign out");
+            see("Sign out?");
+            // A button that has just turned into another one does nothing for a second.
+            Thread.sleep(1_200);
+            press("Sign out");
+            see("Who goes there?");
             open("settings?show=sources", "Where our health facts come from");
             picture(look + "-sources");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.

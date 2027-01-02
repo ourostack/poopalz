@@ -25,6 +25,8 @@ struct YourLog {
 
     private(set) var state = State.nobody
     var log: GutLog? { keeper?.log }
+    /// The account id of whoever is signed in.
+    var id: String? { who.id }
     /// What whoever is signed in is called.
     var name: String? { you?.name }
     var you: YouAndPals.You? { if case .you(let you) = who { you } else { nil } }

@@ -2,7 +2,7 @@ export default async function ({ page, see, picture }) {
   const button = (name) => page.getByRole("button", { name, exact: true });
   await page.goto("/log");
   await see("Your log");
-  await see("🔥 Spicy");
+  await see("Spicy");
   await picture();
   await button("Add one from earlier").click();
   await see("When was it?");
@@ -21,9 +21,13 @@ export default async function ({ page, see, picture }) {
   await picture("picked");
   await button("Add it, with #stanky").click();
   await page.getByText(/^Added to /).first().waitFor();
-  await see("😷 Stanky");
+  await see("Stanky");
   await page.waitForTimeout(500);
   await picture("added");
-  await page.getByRole("button", { name: "How it went" }).first().click();
+  const stanky = page.getByRole("button", { name: /^Stanky/ });
+  await stanky.click();
   await page.getByText("Your log", { exact: true }).waitFor({ state: "hidden" });
+  await button("Done").click();
+  // Coming back puts focus on the poo they opened.
+  await stanky.and(page.locator(":focus")).waitFor();
 }

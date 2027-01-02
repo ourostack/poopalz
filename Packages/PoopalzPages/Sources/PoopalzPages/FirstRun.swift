@@ -7,6 +7,9 @@ import PoopalzRules
 
 /// First run: you say hi, sign in, pick a name and bring a pal. Somebody coming back only signs in.
 ///
+/// Whoever signed in and closed the app before the end comes back to bringing a pal, as in the iPhone app (`again`). Signing out
+/// leads to signing in (`signIn`).
+///
 /// `/hello?invite=CODE` is a pal's invite. `/hello?step=` shows one step with made-up people: `invited`, `dead`, `name` or `pal`.
 struct FirstRun: Page {
     private enum Step {
@@ -65,8 +68,17 @@ struct FirstRun: Page {
     private var asked: [String: Asked] = [:]
     private var jobs = 0
     private var focus: String?, say: String?, next: Go?
+    /// Where to go once this phone has kept that first run is over.
+    private var after: Go?
+    private var isOver = false
+    private var saves = Saves(id: "hello-kept")
+    /// They signed in before the app was closed, and the phone hasn't said with which token yet.
+    private var isUnread = false
 
-    init(given: Value, now: Date) {}
+    init(given: Value, now: Date) {
+        if given["signIn"]?.flag == true { step = .signIn }
+        if given["again"]?.flag == true { (step, isUnread) = (.pal, true) }
+    }
 
     // MARK: What happens
 
@@ -88,7 +100,13 @@ struct FirstRun: Page {
             pingsAreOld = false
             job = pushAsking.shown()
         }
-        if step == .comingIn, !pingsAreOld, !pushAsking.isLooking, pingsQuestion == nil { next = .to("drop") }
+        if step == .comingIn, !pingsAreOld, !pushAsking.isLooking, pingsQuestion == nil { after = .to("drop") }
+        if after != nil, !isOver, signIn.token != nil {
+            isOver = true
+            saves.add([.save(setting: SavedAccount.onboarded, .flag(true))])
+        }
+        if job == nil { job = saves.next() }
+        if let go = after, saves.isDone { (next, after) = (go, nil) }
         return job
     }
 
@@ -139,6 +157,8 @@ struct FirstRun: Page {
     }
 
     private mutating func answered(_ id: String, _ outcome: Outcome, now: Date) -> Job? {
+        if id == saves.id { return saves.answered() }
+        if id == Self.tokenJob { return cameAgain(outcome) }
         if PushAsking.isMine(id) {
             if PushAsking.isAnswer(id), saidYesTo != nil {
                 saidYesTo = nil
@@ -148,6 +168,10 @@ struct FirstRun: Page {
         }
         guard let asked = asked.removeValue(forKey: id) else {
             return step == .signIn ? signInCame(to: signIn.answer(id, outcome, now: now)) : nil
+        }
+        if signIn.token != nil, outcome.isSignedOut {
+            next = Leaving.go(.ended)
+            return nil
         }
         switch asked {
         case .inviter(let code, let pasted):
@@ -185,7 +209,9 @@ struct FirstRun: Page {
             }
             return letIn()
         case .findable:
-            isStillHidden = outcome.mayPass && outcome.read(Findable.self)?.findable != true
+            let me = outcome.read(Value.self)
+            isStillHidden = outcome.mayPass && me?["findable"]?.flag != true
+            if !isStillHidden, let me, let id = me["id"]?.text { saves.add([.delete(setting: SavedAccount.findableToSend(id))] + SavedAccount.account(me)) }
             return claim() ?? letIn()
         case .pals(let news):
             guard news == happened, let list = outcome.read(Pals.self) else { return nil }
@@ -213,6 +239,19 @@ struct FirstRun: Page {
         return nil
     }
 
+    /// With no token, our server can't know them, as when the app was closed halfway through signing out.
+    private mutating func cameAgain(_ outcome: Outcome) -> Job? {
+        guard isUnread else { return nil }
+        guard let token = outcome.kept.flatMap({ String(data: $0, encoding: .utf8) }) else {
+            next = outcome.isNotThere ? Leaving.go(.ended) : .start("drop")
+            return nil
+        }
+        (signIn, isUnread) = (.again(token: token), false)
+        return claim() ?? look()
+    }
+
+    private static let tokenJob = "hello-token"
+
     private mutating func shown(_ said: Value, now: Date) -> Job? {
         if let link = said["invite"]?.text {
             if isMadeUp { self = FirstRun(given: .nothing, now: now) }
@@ -229,6 +268,7 @@ struct FirstRun: Page {
             makeUp(step)
             return nil
         }
+        if isUnread { return Job(id: Self.tokenJob, work: .read(key: SavedAccount.token)) }
         if isStillHidden { return findable() }
         switch step {
         case .hello:
@@ -279,7 +319,7 @@ struct FirstRun: Page {
 
     /// Past the last question here. Somebody coming back goes by themselves when there's nothing to ask.
     private mutating func goOn() {
-        if step == .pal { next = .open("pooping", given: .fields(["firstRun": .flag(true)])) }
+        if step == .pal { after = .open("pooping", given: .fields(["firstRun": .flag(true)])) }
     }
 
     private mutating func bringAPal() -> Job? {
