@@ -203,13 +203,13 @@ struct Leaving: Page {
     /// iOS gives up its copy of the drops waiting to go while they're still signed in, or one could go as whoever signs in next. Then
     /// the token goes before what says they're through first run, and the account last. If the app is closed halfway, it opens next on
     /// somebody whose token is gone, and that starts this again as `ended`.
-    private static let signedOut: [Step] = settings(["sawReactions", "sawStreaks", "ownWords", "lastLines", "pals", "ranPooping", "poopingDeck", "poopingLast", "poopingMet", "poopingOffer"])
+    private static let signedOut: [Step] = settings(["sawReactions", "sawStreaks", "ownWords", "lastLines", "pals", "ranPooping", "poopingDeck", "poopingLast", "poopingMet", "poopingRested", "poopingOffer"])
         + [.work(.ask(kind: "App.SendAsleep", input: .fields(["items": .list([])]))), .work(.ask(kind: "App.Export", input: .fields(["do": "forget"]))), .work(.delete(key: SavedAccount.token)), .work(.delete(setting: SavedAccount.onboarded)), .work(.delete(setting: SavedAccount.account))]
 
     private func everything(of id: String) -> [Step] {
         let logs = (notes[Self.logOwner]?.text == id ? [Self.mainLog] : []) + ["gut-log-\(id).json"] + (notes[Self.looseOwner]?.text == id ? [Self.looseLog] : [])
         let kept: [Step] = [.backup(id), .work(.delete(setting: "poopalz.backup.\(id)")), .bowl(id), .work(.delete(setting: "poopalz.bowl.\(id)")), .whereabouts(id)]
-        return kept + Self.settings(["toShow", "toDelete", "findableToSend", "toMove", "zones", "invited", "tooOld"].map { "\($0).\(id)" })
+        return kept + Self.settings(["toShow", "toDelete", "findableToSend", "toMove", "zones", "poopingAsks", "invited", "tooOld"].map { "\($0).\(id)" })
             + [.work(.delete(file: "outbox-\(id).json"))]
             + logs.flatMap { path in [.pictures(of: path)] + files.filter { $0.hasPrefix("\(path).damaged-") }.map(Step.log) + [.log(path)] }
             + [.owner(id)]

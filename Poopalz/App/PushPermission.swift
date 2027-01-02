@@ -17,7 +17,10 @@ struct PushPermission {
     var openSettings: @MainActor () async -> Void
     var dropDown: @MainActor () async -> DropDown
     /// Asks "pooping?" now, in these words, and says whether iOS took it. It's this phone's own, so nothing is sent anywhere.
-    var showPooping: @MainActor (PoopingLine) async -> Bool = { (try? await UNUserNotificationCenter.current().add(PoopingQuestion.request($0))) != nil }
+    /// The date is which ask it is, and one that's only being tried out has none.
+    var showPooping: @MainActor (PoopingLine, Date?) async -> Bool = { (try? await UNUserNotificationCenter.current().add(PoopingQuestion.request($0, asked: $1))) != nil }
+    /// Takes an old one out of the iPhone's list.
+    var clearPooping: @MainActor () -> Void = { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [PoopingQuestion.id]) }
 
     static let system = PushPermission(
         status: {
@@ -67,13 +70,16 @@ enum PoopingQuestion {
     static let id = "pooping"
     /// Where the notification says which line it was.
     static let line = "line"
+    /// And which ask, in seconds since 1970.
+    static let asked = "asked"
 
     /// No sound: you're on the loo.
-    static func request(_ line: PoopingLine) -> UNNotificationRequest {
+    static func request(_ line: PoopingLine, asked: Date?) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = line.words
-        content.userInfo = line.name.map { [Self.line: $0] } ?? [:]
-        content.body = "Tap to open the wheel."
+        content.body = line.body
+        if let name = line.name { content.userInfo[Self.line] = name }
+        if let asked { content.userInfo[Self.asked] = asked.timeIntervalSince1970 }
         return UNNotificationRequest(identifier: id, content: content, trigger: nil)
     }
 }

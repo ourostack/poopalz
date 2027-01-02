@@ -2,12 +2,16 @@ import ExperimentKit
 import Foundation
 import PoopalzCore
 
-/// What "pooping?" says this time. `name` is what it's counted under, and one that's only being tried out has none.
+/// What "pooping?" says this time. `name` is what it's counted under, and one that's only being tried out or has a moment of
+/// its own has none.
 struct PoopingLine: Equatable {
     let words: String
+    var body = "Tap to open the wheel."
     var name: String?
 
     static let classic = PoopingLine(words: "pooping?")
+    static let away = PoopingLine(words: "New phone, who poo?")
+    static let easingOff = PoopingLine(words: "Bad timing, us.", body: "We'll ask once a week, until you tap one. Pooping now?")
 }
 
 /// Deals the lines "pooping?" is asked in, and works out how each one went: shown, tapped, a poo they told a pal about within
@@ -17,8 +21,11 @@ struct PoopingLine: Equatable {
     /// The last line, which goes at once when somebody turns our counts off (`Telemetry`).
     static let askedKey = "poopalz.poopingLast"
     private static let metKey = "poopalz.poopingMet"
-    /// How soon a poo has to follow to count as an answer.
-    static let answers: TimeInterval = 30 * 60
+    /// When `monthly` last showed.
+    private static let restedKey = "poopalz.poopingRested"
+    /// The biggest laugh, and the first to wear out, so it waits a month between goes.
+    static let monthly = "in-the-room"
+    private static let month: TimeInterval = 30 * 86_400
 
     /// The last one that showed, kept so what came of it can be counted later.
     private struct Asked: Codable {
@@ -44,30 +51,54 @@ struct PoopingLine: Equatable {
     }
 
     /// Somebody's very first is always the classic and isn't counted, so they learn what it is.
-    func next() -> PoopingLine {
+    func next(_ moment: PoopingAsks.Moment, at now: Date) -> PoopingLine {
         dealt = nil
         guard defaults.bool(forKey: Self.metKey), let experiment else { return .classic }
-        var deck = deck
-        guard let version = deck.deal(experiment.versions), let words = version.words else { return .classic }
+        switch moment {
+        case .any: break
+        case .away: return .away
+        case .easingOff: return .easingOff
+        }
+        let isResting = (defaults.object(forKey: Self.restedKey) as? Date).map { abs(now.timeIntervalSince($0)) < Self.month } ?? false
+        guard let (version, deck) = Self.deal(self.deck, experiment.versions, resting: isResting ? Self.monthly : nil), let words = version.words else { return .classic }
         dealt = deck
         return PoopingLine(words: words, name: version.name)
+    }
+
+    /// The next one, and the pack without it. Each comes once before any comes again, never the same twice running, and never two
+    /// of a kind in a row if there's a choice. One that's resting stays in the pack.
+    static func deal(_ deck: Deck, _ versions: [Experiment.Version], resting: String? = nil) -> (Experiment.Version, Deck)? {
+        let named = Dictionary(versions.map { ($0.name, $0) }) { first, _ in first }
+        func ready(_ names: [String]) -> [Experiment.Version] { names.filter { $0 != deck.last && $0 != resting }.compactMap { named[$0] } }
+        var left = deck.left.filter { named[$0] != nil }
+        if ready(left).isEmpty { left += versions.map(\.name).filter { !left.contains($0) }.shuffled() }
+        let choice = ready(left), last = deck.last.flatMap { named[$0]?.kind }
+        let others = choice.filter { $0.kind == nil || $0.kind != last }
+        // A kind with over half of what's left goes now, or it would end up next to itself.
+        let most = others.first { this in choice.filter { $0.kind == this.kind }.count * 2 > choice.count }
+        guard let next = most ?? others.first ?? choice.first else { return nil }
+        return (next, Deck(left: left.filter { $0 != next.name }, last: next.name))
     }
 
     func showed(_ line: PoopingLine, at now: Date) {
         defaults.set(true, forKey: Self.metKey)
         let before = deck
         if let dealt { save(dealt, Self.deckKey) }
+        // It's in the pack too, and mustn't come straight after itself.
+        if line == .classic { save(Deck(left: before.left, last: experiment?.compareWith), Self.deckKey) }
+        if line.name == Self.monthly { defaults.set(now, forKey: Self.restedKey) }
         asked = telemetry.isOn ? line.name.map { Asked(line: $0, at: now, before: before) } : nil
     }
 
-    /// It turned out to be "Run it once", which is no answer to anything. The line gets its go another time.
+    /// It turned out to be "Run it once", which is no answer to anything. The line gets its go another time, but not
+    /// next, as they've just seen it.
     func takeBack() {
-        if let before = asked?.before { save(before, Self.deckKey) }
+        if let asked { save(Deck(left: asked.before.left, last: asked.line), Self.deckKey) }
         asked = nil
     }
 
     /// Somebody else may be next.
-    func startOver() { [Self.deckKey, Self.askedKey, Self.metKey].forEach(defaults.removeObject) }
+    func startOver() { [Self.deckKey, Self.askedKey, Self.metKey, Self.restedKey].forEach(defaults.removeObject) }
 
     /// Tapped, maybe from the list hours later. Tapping one from "Try it now" says nothing.
     func tapped(_ line: String?) {
@@ -79,7 +110,7 @@ struct PoopingLine: Equatable {
 
     /// They sent one to a pal. One that only their private log knows about stays out of this.
     func went(at now: Date) {
-        guard var last = asked, !last.settled, (0...Self.answers).contains(now.timeIntervalSince(last.at)) else { return }
+        guard var last = asked, !last.settled, (0...PoopingAsks.answers).contains(now.timeIntervalSince(last.at)) else { return }
         last.went = true
         asked = last
     }
@@ -87,7 +118,7 @@ struct PoopingLine: Equatable {
     /// Counts the last one, once it's had its half an hour.
     func settle(at now: Date) {
         guard telemetry.isOn else { return asked = nil }
-        guard var last = asked, !last.settled, now.timeIntervalSince(last.at) >= Self.answers else { return }
+        guard var last = asked, !last.settled, now.timeIntervalSince(last.at) >= PoopingAsks.answers else { return }
         last.settled = true
         asked = last
         count(["shown"] + (last.tapped ? ["tapped"] : []) + (last.went ? ["logged"] : []), for: last)

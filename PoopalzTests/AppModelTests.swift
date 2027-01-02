@@ -1,3 +1,4 @@
+import ExperimentKit
 import Foundation
 import os
 import struct OuroHX.OuroActionReport
@@ -185,6 +186,9 @@ struct AppModelTests {
         var openedSettings = 0
         var showedPooping = 0
         var lines: [PoopingLine] = []
+        /// Which ask each was. None for one that was only tried out.
+        var asks: [Date?] = []
+        var cleared = 0
         var bannersOff = false
         var failsToShow = false
         var takesForever = false
@@ -211,8 +215,10 @@ struct AppModelTests {
                                guard !self.failsToShow else { return false }
                                self.showedPooping += 1
                                self.lines.append($0)
+                               self.asks.append($1)
                                return true
-                           })
+                           },
+                           clearPooping: { self.cleared += 1 })
         }
     }
 
@@ -2561,7 +2567,7 @@ struct AppModelTests {
     }
 
     /// The ready-made shortcut runs this each time a chosen app opens.
-    @Test func poopingIsAskedOnceADayAndTryingItDoesntCount() async throws {
+    @Test func poopingLeavesHalfAnHourAndTryingItDoesntCount() async throws {
         let phone = Phone()
         phone.answered = true
         var clock = today(10)
@@ -2572,7 +2578,7 @@ struct AppModelTests {
         await model.tryPooping()
         #expect(phone.showedPooping == 1)
         await model.askIfPooping()
-        #expect(phone.showedPooping == 2, "today's ask was still to come")
+        #expect(phone.showedPooping == 2, "trying it used nothing up")
         await model.askIfPooping()
         #expect(phone.showedPooping == 2)
         #expect(model.poopingRun == nil)
@@ -2607,7 +2613,9 @@ struct AppModelTests {
         await model.askIfPooping()
         #expect(phone.lines == [.classic])
         for _ in 0..<14 {
-            clock += 24 * 3600
+            // At noon, one and two. Each is answered, so it doesn't ease off.
+            model.tappedPooping(nil, asked: phone.asks.last ?? nil)
+            clock += phone.lines.count % 3 == 0 ? 22 * 3600 : 3600
             await model.askIfPooping()
         }
         let names = phone.lines.dropFirst().compactMap(\.name)
@@ -2633,6 +2641,89 @@ struct AppModelTests {
         for _ in 0..<2 { await model.cameToFront() }
         try await wait { await tried().contains("try.pooping-lines.\(last).off") }
         #expect(await tried().count == 17)
+    }
+
+    /// Lines go round like a shuffled pack, with no two of a kind together and one of them resting.
+    @Test func poopingLinesAreDealtFairly() throws {
+        let file = try #require(Bundle.main.url(forResource: "pooping-lines", withExtension: "json"))
+        let versions = try JSONDecoder().decode(Experiment.self, from: Data(contentsOf: file)).versions
+        let kinds = Dictionary(uniqueKeysWithValues: versions.map { ($0.name, $0.kind) })
+        #expect(kinds[PoopingLines.monthly] != nil)
+        for _ in 0..<200 {
+            var deck = Deck(last: "pooping")
+            var dealt = ["pooping"]
+            for turn in 0..<41 {
+                // The first time round it's in. Then it rests.
+                let (version, rest) = try #require(PoopingLines.deal(deck, versions, resting: turn < 14 ? nil : PoopingLines.monthly))
+                deck = rest
+                dealt.append(version.name)
+            }
+            #expect(!zip(dealt, dealt.dropFirst()).contains { $0 == $1 || kinds[$0] == kinds[$1] }, "\(dealt)")
+            #expect(Set(dealt[1...14]).count == 14)
+            #expect(Set(dealt[15...27]).count == 13 && Set(dealt[28...40]).count == 13)
+            #expect(!dealt[15...].contains(PoopingLines.monthly))
+        }
+    }
+
+    /// Nobody answers for weeks, and then somebody does.
+    @Test func poopingEasesOffAndSaysSoOnce() async throws {
+        let phone = Phone()
+        phone.answered = true
+        var clock = today(12)
+        let model = try await onboarded(phone, now: { clock })
+        await model.cameToFront()
+        func day() async { clock += 24 * 3600; await model.askIfPooping() }
+        for _ in 0..<30 { await day() }
+        #expect(phone.lines.count == 30)
+        #expect(phone.lines.filter { $0 == .away }.count == 1)
+        for _ in 0..<14 { await day() }
+        #expect(phone.lines.count == 32)
+        #expect(phone.lines[30] == .easingOff && phone.lines[31].name != nil)
+
+        // A tap on one from "Try it now" is no answer.
+        await model.tryPooping()
+        model.tappedPooping(nil)
+        await day()
+        #expect(phone.lines.count == 33)
+        model.tappedPooping(phone.lines[31].name, asked: phone.asks[31])
+        await day()
+        #expect(phone.lines.count == 34)
+        #expect(Set(zip(phone.lines, phone.lines.dropFirst()).map { $0 == $1 }) == [false])
+
+        // Opening Poopalz takes the old one away, but not one that only just dropped down.
+        let cleared = phone.cleared
+        await model.cameToFront()
+        #expect(phone.cleared == cleared)
+        clock += 60
+        await model.cameToFront()
+        #expect(phone.cleared == cleared + 1)
+    }
+
+    /// The choice is theirs, so it waits for them when they sign out. An ask from before the update still counts.
+    @Test func howOftenItAsksIsKept() async throws {
+        let phone = Phone()
+        phone.answered = true
+        var clock = today(10)
+        let model = try await onboarded(phone, now: { clock })
+        defaults.set(clock - 600, forKey: "poopalz.askedPooping")
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 0)
+        #expect(model.whyPoopingIsQuiet() == .justAsked(at: clock - 600, until: clock + 1200))
+        clock += 3600
+        model.howOftenPooping = .onceADay
+        await model.askIfPooping()
+        #expect(model.whyPoopingIsQuiet() == .askedToday(times: 1, easedOff: false))
+        model.howOftenPooping = .upToThree
+        await model.askIfPooping()
+        #expect(phone.showedPooping == 1)
+
+        model.howOftenPooping = .off
+        clock += 3600
+        let again = try await onboarded(phone, now: { clock })
+        #expect(again.howOftenPooping == .off)
+        await again.askIfPooping()
+        #expect(phone.showedPooping == 1)
+        #expect(again.whyPoopingIsQuiet() == .off)
     }
 
     /// A poo only their private log knows about, and anything while they've turned our counts off, stays on the phone.

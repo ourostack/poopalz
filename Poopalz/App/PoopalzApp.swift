@@ -59,10 +59,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let isPooping = response.notification.request.identifier == PoopingQuestion.id
         let route = PushRoute(userInfo: response.notification.request.content.userInfo)
         let line = response.notification.request.content.userInfo[PoopingQuestion.line] as? String
+        let asked = (response.notification.request.content.userInfo[PoopingQuestion.asked] as? Double).map(Date.init(timeIntervalSince1970:))
         let picked = ReactionEmoji(rawValue: response.actionIdentifier)
         Task { @MainActor in
             if isPooping {
-                self.model.tappedPooping(line)
+                self.model.tappedPooping(line, asked: asked)
                 self.model.open(QuickDrop.url())
             } else if let picked, let drop = route?.dropID {
                 await self.model.react(toPushed: drop, with: picked)
