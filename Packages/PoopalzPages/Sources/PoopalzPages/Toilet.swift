@@ -23,18 +23,15 @@ struct Toilet: Page {
             Node("Badge", "\(item.id)-from-\(entry.emoji.picture ?? entry.emoji.emoji)",
                  ["text": "\(entry.emoji.emoji) \(entry.names.joined(separator: ", "))"])
         }
-        let words = [
-            Node("Heading", "\(item.id)-name", ["text": .text(item.mine ? "You" : item.from.name), "level": 2]),
-            Node("Text", "\(item.id)-what", ["text": "dropped \(item.type.one) · \(timeAgo(item.at, now: now, calendar: calendar))", "tone": "muted"]),
-        ]
         let said = (item.words.map { "“\($0)”" } ?? item.ourLine).map { [Node("Text", "\(item.id)-said", ["text": .text($0)])] } ?? []
+        let poo = Node("Text", "\(item.id)-poo", ["text": .text(item.chosen.emoji)])
         let react = Node("Screen.Button", Self.reactID(item), ["label": .text((mine ? "Take back " : "React ") + Self.cheer.emoji)])
-        return Node("Card", item.id, [:], [
-            Node("Stack", "\(item.id)-row", ["direction": "horizontal", "gap": "medium"], [
-                Node("Text", "\(item.id)-poo", ["text": .text(item.chosen.emoji)]),
-                Node("Stack", "\(item.id)-words", ["gap": "small"], words + said + badges + (item.mine ? [] : [react])),
-            ]),
-        ])
+        // The button goes under the words, because after them it squeezes them on a phone.
+        return Node("Screen.Item", item.id, [
+            "title": .text(item.mine ? "You" : item.from.name),
+            "description": "dropped \(item.type.one) · \(timeAgo(item.at, now: now, calendar: calendar))",
+            "variant": "outline", "mediaSize": "icon", "media": .text(poo.id),
+        ], [poo] + said + badges + (item.mine ? [] : [react]))
     }
 
     mutating func hear(_ event: Event, now: Date) -> Job? {
