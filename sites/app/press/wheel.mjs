@@ -9,6 +9,11 @@ export default async function ({ page, see, picture }) {
   // To somebody who has never dropped one, he says who he is.
   await page.goto("/drop?first=yes");
   await see("Hi, Sam! I’m your poo. Give me a spin.");
+  // A pal who has just been drops in, and he tells you.
+  await page.goto("/drop?visit=yes");
+  await page.getByRole("button", { name: /^Your poo, with Felix’s #stanky, from \d+ minutes ago/ }).waitFor();
+  await page.waitForTimeout(2500);
+  await picture("visit");
   await page.goto("/drop");
   await see("To all 2 pals");
   await see("“💩 Sam dropped a good ol' poo. A classic.\u00a0💩”");

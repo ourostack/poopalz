@@ -69,6 +69,14 @@ public struct PooStage: Sendable {
         /// The last special line he said, which he never says again.
         var special: String?
         var isReading = false
+        /// Pals who have been since he last told them, newest first.
+        var news: [News]?
+
+        struct News: Sendable, Equatable, Codable {
+            var name: String, kind: PooType
+            /// In milliseconds since 1970, as the page keeps the newest he has told.
+            var at: Double
+        }
 
         var isWriting: Bool { letters != nil }
 
@@ -85,6 +93,8 @@ public struct PooStage: Sendable {
         var memory: Show.Memory
         /// The special line he has just said, if he has.
         var special: String?
+        /// When the newest of the `Around.News` he has told was.
+        var told: Double?
     }
 
     /// What's true of him now, beside how he looks.
@@ -125,6 +135,8 @@ public struct PooStage: Sendable {
     /// The special line he has still to say, and the last he said.
     private var special: String?, saidSpecial: String?
     private var toldKeeps: String?
+    /// The newest news he has told, and the minute he last worked out how long ago it all was.
+    private var told: Double?, minute = 0.0
 
     /// The question itself is on the page, with its buttons.
     static let question = "Quick question, just down there. No ads. Ever."
@@ -182,6 +194,10 @@ public struct PooStage: Sendable {
                 show!.turn(at: t, to: show!.kind, speed: 2, clockwise: true)
             }
             show!.tick(at: t)
+            if show!.hasCompany, minute != (now / 60).rounded(.down) {
+                minute = (now / 60).rounded(.down)
+                show!.retell { [calendar] in Self.ago($0, now, calendar) }
+            }
             heard(t)
         }
         let hour = clock(now).hour
@@ -225,12 +241,14 @@ public struct PooStage: Sendable {
             opening.isAlone = owner.isAlone
             opening.isFirst = around.isFirst
             if around.isAsking { opening.asks = Self.question }
+            opening.visitors = takeNews(now)
             act(now) { $0.open(at: $1, opening) }
             return
         }
         if away >= Self.quickLook { act(now) { $0.changeWhileAway(at: $1) } }
         if around.isWriting != was.isWriting { act(now) { [around] in $0.write(at: $1, around.isWriting) } }
         if around.isAsking != show!.isWaiting { ask(around.isAsking, "Where were we?", now) }
+        tellNews(now)
     }
 
     /// Something changed on the page while he was there to see it.
@@ -245,6 +263,31 @@ public struct PooStage: Sendable {
         }
         if around.rolls > was.rolls { act(now) { $0.rolled(at: $1) } }
         if around.isAsking != was.isAsking { ask(around.isAsking, around.isHeld ? "Where were we?" : "Lovely. Where were we?", now) }
+        tellNews(now)
+    }
+
+    private mutating func tellNews(_ now: Double) {
+        let visitors = takeNews(now)
+        if !visitors.isEmpty { act(now) { $0.expect(visitors, at: $1 + 1) } }
+    }
+
+    /// Who he should tell them about. He says each only once, and nothing that's a day old, so it waits while he has something
+    /// else to say first.
+    private mutating func takeNews(_ now: Double) -> [Show.Visitor] {
+        guard !around.isAsking, !around.isFirst else { return [] }
+        let new = (around.news ?? []).filter { $0.at > told ?? 0 && now - $0.at / 1000 < 86_400 }
+        guard let newest = new.map(\.at).max() else { return [] }
+        told = newest
+        keep(always: true)
+        return new.prefix(3).map {
+            let (when, brief) = Self.ago($0.at / 1000, now, calendar)
+            return Show.Visitor(name: $0.name, kind: $0.kind, when: when, brief: brief, at: $0.at / 1000)
+        }
+    }
+
+    private static func ago(_ at: Double, _ now: Double, _ calendar: Calendar) -> (when: String, brief: String) {
+        let (at, now) = (Date(timeIntervalSince1970: at), Date(timeIntervalSince1970: now))
+        return (timeAgo(at, now: now, calendar: calendar), timeAgo(at, now: now, calendar: calendar, isBrief: true))
     }
 
     private mutating func ask(_ isAsking: Bool, _ answer: String, _ now: Double) {
@@ -282,7 +325,7 @@ public struct PooStage: Sendable {
         kept = show.remembered
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        keeps = (try? encoder.encode(Keeps(memory: show.memory, special: saidSpecial))).map { String(decoding: $0, as: UTF8.self) }
+        keeps = (try? encoder.encode(Keeps(memory: show.memory, special: saidSpecial, told: told))).map { String(decoding: $0, as: UTF8.self) }
     }
 }
 
