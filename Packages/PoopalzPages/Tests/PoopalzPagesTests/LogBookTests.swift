@@ -56,8 +56,8 @@ import Testing
 
     @Test func aDeviceThatCantSayStillShowsTheLog() throws {
         var page = try book([entry(0)])
-        let job = page.hear(Event(id: "", name: "shown"), now: now)
-        _ = page.answer(job?.id ?? "", .failed("unsupported"), now: now)
+        var next = page.hear(Event(id: "", name: "shown"), now: now)
+        while let job = next { next = page.answer(job.id, .failed("unsupported"), now: now) }
         #expect(texts(page).contains("8:00 AM"))
     }
 
@@ -79,7 +79,8 @@ import Testing
 
     @Test func aLogItCantReadIsNeverAMadeUpOne() {
         var page = LogBook(given: .fields(["log": "what?"]), now: now)
-        #expect(page.hear(Event(id: "", name: "shown"), now: now) == nil)
+        var phone = FakePhone()
+        #expect(asPhone(&phone, page.hear(Event(id: "", name: "shown"), now: now), &page) == nil)
         #expect(texts(page).contains("Your log can’t be read right now."))
         #expect(!ids(page.page(now: now)).contains("log-add"))
     }
@@ -179,7 +180,74 @@ import Testing
         #expect(!ids(page.page(now: now)).contains("earlier-pals"))
     }
 
+    // MARK: Somebody who's signed in
+
+    @Test func signedInItsYourOwnLogAndNobodyElses() throws {
+        let mine = entry(-60)
+        var phone = FakePhone("sam", GutLog(entries: [mine])), page = try book([entry(-120)])
+        let asked = page.hear(Event(id: "log", name: "shown"), now: now)
+        #expect(page.log == nil && !texts(page).contains("Your log can’t be read right now."), "the phone hasn't said whose")
+        serve(asked, &page, &phone)
+        #expect(page.log?.entries == [mine] && texts(page).contains("Today"))
+        phone.refuses = ["gut-log.json": "locked"]
+        var second = try book([entry(-120)])
+        serve(second.hear(Event(id: "log", name: "shown"), now: now), &second, &phone)
+        #expect(second.log == nil && texts(second).contains("Your log can’t be read right now."))
+    }
+
+    @Test func itSaysAPooIsAddedOnlyOnceThePhoneHasIt() throws {
+        var phone = FakePhone("sam"), page = try book([])
+        serve(page.hear(Event(id: "log", name: "shown"), now: now), &page, &phone)
+        _ = press(&page, "log-add")
+        #expect(page.takeGo() == .open("earlier", given: .fields(["pals": .number(0)])), "nothing goes to pals yet, so it doesn't offer to")
+        let job = page.hear(Event(id: "earlier", name: "returned", value: said), now: now)
+        #expect(page.takeSay() == nil && !texts(page).contains("Added to Today"))
+        serve(job, &page, &phone)
+        #expect(page.takeSay() == "Added to Today" && texts(page).contains("Added to Today"))
+        #expect(phone.log()?.entries.map(\.type) == [.stanky] && phone.log()?.entries.first?.dropID == nil)
+    }
+
+    @Test func aPhoneTooFullToSaveSaysSoAndTriesAgain() throws {
+        var phone = FakePhone("sam", GutLog(entries: [entry(-60)])), page = try book([])
+        serve(page.hear(Event(id: "log", name: "shown"), now: now), &page, &phone)
+        phone.refuses = ["write gut-log.json": "refused"]
+        serve(page.hear(Event(id: "earlier", name: "returned", value: said), now: now), &page, &phone)
+        #expect(page.takeSay()?.hasPrefix("Not saved. ") == true && texts(page).contains("Not saved") && !texts(page).contains("Added to Today"))
+        phone.refuses = [:]
+        serve(press(&page, "log-retry"), &page, &phone)
+        #expect(page.takeSay() == "Added to Today" && !texts(page).contains("Not saved") && phone.log()?.entries.count == 2)
+    }
+
+    /// The page it opens shows a made-up poo, so deleting that one would take the real one.
+    @Test func aRealOneDoesntOpenAMadeUpOne() throws {
+        let mine = entry(-60), id = "log-\(mine.id.uuidString)"
+        var phone = FakePhone("sam", GutLog(entries: [mine])), page = try book([mine])
+        _ = press(&page, id)
+        #expect(page.takeGo() != nil, "a made-up one opens")
+        serve(page.hear(Event(id: "log", name: "shown"), now: now), &page, &phone)
+        #expect(!ids(page.page(now: now)).contains(id))
+        _ = press(&page, id)
+        #expect(page.takeGo() == nil)
+        // Somebody signed in while the made-up one was open.
+        #expect(page.hear(Event(id: "how", name: "returned", value: .fields(["deleted": .flag(true)])), now: now) == nil)
+        #expect(page.log?.entries == [mine] && phone.log()?.entries == [mine] && page.takeSay() == nil)
+    }
+
+    /// What EarlierPoo says.
+    private var said: Value { .fields(["kind": "stanky", "at": .number(now.timeIntervalSince1970 * 1000), "minutes": .number(0), "pals": .flag(false)]) }
+
     // MARK: Helpers
+
+    /// Answers the jobs for settings and files, and gives back the first that's for something else.
+    private func asPhone(_ phone: inout FakePhone, _ job: Job?, _ page: inout some Page, at date: Date? = nil) -> Job? {
+        var next = job
+        while let job = next, let outcome = phone.answer(job) { next = page.answer(job.id, outcome, now: date ?? now) }
+        return next
+    }
+
+    private func serve(_ job: Job?, _ page: inout some Page, _ phone: inout FakePhone) {
+        if let clock = asPhone(&phone, job, &page) { answer(&page, clock) { _ in 0 } }
+    }
 
     private func entry(_ seconds: Double) -> GutLogEntry { GutLogEntry(type: .goodOl, at: now.addingTimeInterval(seconds)) }
     private func book(_ entries: [GutLogEntry]) throws -> LogBook { LogBook(given: try given(GutLog(entries: entries)), now: now) }
@@ -187,7 +255,8 @@ import Testing
     private func press(_ page: inout some Page, _ id: String) -> Job? { page.hear(Event(id: id, name: "press"), now: now) }
 
     private func show(_ page: inout some Page, at date: Date? = nil, words: String = "Jan 15, 2027 at 1:00\u{202F}AM", ahead: (Date) -> Double) {
-        answer(&page, page.hear(Event(id: "", name: "shown"), now: date ?? now), at: date, words: words, ahead: ahead)
+        var phone = FakePhone()
+        answer(&page, asPhone(&phone, page.hear(Event(id: "", name: "shown"), now: date ?? now), &page, at: date), at: date, words: words, ahead: ahead)
     }
 
     private func answer(_ page: inout some Page, _ job: Job?, at date: Date? = nil, words: String = "Jan 15, 2027 at 1:00\u{202F}AM", ahead: (Date) -> Double) {
