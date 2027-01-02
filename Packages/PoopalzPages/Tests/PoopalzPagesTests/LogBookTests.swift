@@ -233,6 +233,18 @@ import Testing
         #expect(page.log?.entries.map(\.bristol) == [.six] && phone.log() == changed && page.takeSay() == nil)
     }
 
+    @Test func onlyAPooThePhoneHasCanBeOpened() throws {
+        let mine = entry(-60), id = "log-\(mine.id.uuidString)"
+        var phone = FakePhone("sam", GutLog(entries: [mine])), page = try book([])
+        serve(page.hear(Event(id: "log", name: "shown"), now: now), &page, &phone)
+        #expect(ids(page.page(now: now)).contains(id))
+        phone.refuses = ["write gut-log.json": "full"]
+        serve(page.hear(Event(id: "earlier", name: "returned", value: said), now: now), &page, &phone)
+        #expect(!ids(page.page(now: now)).contains(id))
+        _ = press(&page, id)
+        #expect(page.takeGo() == nil)
+    }
+
     @Test func whatYouTapOnAMadeUpOneIsInTheLogAfterwards() throws {
         let mine = entry(-60)
         var page = try book([mine, entry(-120)])

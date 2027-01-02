@@ -54,7 +54,8 @@ struct LogBook: Page {
             news = nil
             go = .open("earlier", given: .fields(["pals": .number(isMadeUp ? Double(pals) : 0)]))
         case ("press", let id):
-            guard let entry = log?.entries.first(where: { Self.id($0.id) == id }) else { break }
+            // How'd it go? reads a real one from the phone, which doesn't have it yet.
+            guard isMadeUp || !yours.isUnsaved, let entry = log?.entries.first(where: { Self.id($0.id) == id }) else { break }
             (news, opened) = (nil, entry.id)
             // A real one is only named, as the page reads and saves it itself.
             let saved = isMadeUp ? try? JSONDecoder().decode(Value.self, from: JSONEncoder.poopalz.encode(entry)) : .text(entry.id.uuidString)
@@ -140,7 +141,7 @@ struct LogBook: Page {
     private func list(_ log: GutLog, now: Date) -> [Node] {
         let isPrivate = "Your log is private. Poopalz can't read it."
         let top = [
-            Node("Text", "log-private", ["text": .text(log.entries.isEmpty ? isPrivate : "\(isPrivate) Tap “How it went” to say more about one."), "tone": "muted"]),
+            Node("Text", "log-private", ["text": .text(log.entries.isEmpty || isUnsaved ? isPrivate : "\(isPrivate) Tap “How it went” to say more about one."), "tone": "muted"]),
             Node("Screen.Button", "log-add", ["label": "Add one from earlier", "variant": "soft"]),
         ] + (isUnsaved ? [
             Node("Alert", "log-unsaved", ["title": "Not saved", "text": .text(Self.unsaved), "tone": "warning"]),
@@ -173,9 +174,9 @@ struct LogBook: Page {
         return Node("Stack", "\(id)-row", ["gap": "small"], [
             Node("Heading", "\(id)-kind", ["text": "\(entry.type.emoji) \(entry.type.name)", "level": 3]),
             Node("Text", "\(id)-when", ["text": .text(when.compactMap(\.self).joined(separator: " · ")), "tone": "muted"]),
-        ] + (details.isEmpty ? [] : [Node("Text", "\(id)-details", ["text": .text(details)])]) + [
+        ] + (details.isEmpty ? [] : [Node("Text", "\(id)-details", ["text": .text(details)])]) + (isUnsaved ? [] : [
             Node("Screen.Button", id, ["label": "How it went", "variant": "outline", "size": "sm"]),
-        ])
+        ]))
     }
 
     private func details(of entry: GutLogEntry) -> String {

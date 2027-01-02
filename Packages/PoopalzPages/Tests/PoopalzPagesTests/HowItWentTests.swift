@@ -133,8 +133,11 @@ import Testing
         _ = leaving.hear(Event(id: "how-done", name: "press"), now: now)
         #expect(leaving.takeGo() == .back(), "nobody is kept on the page")
         phone.refuses = [:]
-        serve(page.hear(Event(id: "how-retry", name: "press"), now: now), &page, &phone)
-        #expect(part("how-unsaved", page) == nil && phone.log()?.entries[0].notices == [.bloating])
+        let trying = page.hear(Event(id: "how-retry", name: "press"), now: now)
+        _ = page.hear(Event(id: "how-done", name: "press"), now: now)
+        #expect(page.takeGo() == nil, "it closed on the save")
+        serve(trying, &page, &phone)
+        #expect(page.takeGo() == .back() && part("how-unsaved", page) == nil && phone.log()?.entries[0].notices == [.bloating])
     }
 
     @Test func aRealOneThatIsGoneClosesThePage() {
@@ -168,6 +171,20 @@ import Testing
         serve(saving, &page, &phone)
         #expect(phone.settings["poopalz.toShow.sam"]?.list?.compactMap(\.text) == (before?.contains("old") == true ? ["old", "mine"] : ["mine"]))
         #expect(page.takeGo() == .back())
+    }
+
+    @Test func aChangePalsAreOwedIsntForgottenWhenThePhoneCantKeepIt() {
+        let mine = real()
+        var log = GutLog(entries: [mine])
+        log.show(mine.id, to: ["felix"], now: now)
+        var phone = FakePhone("sam", log), page = open(mine)
+        serve(page.hear(Event(id: "", name: "shown"), now: now), &page, &phone)
+        phone.refuses = ["poopalz.toShow.sam": "locked"]
+        serve(page.hear(Event(id: "how-notice-bloating", name: "press"), now: now), &page, &phone)
+        #expect(part("how-unsaved", page) != nil)
+        phone.refuses = [:]
+        serve(page.hear(Event(id: "how-retry", name: "press"), now: now), &page, &phone)
+        #expect(part("how-unsaved", page) == nil && phone.settings["poopalz.toShow.sam"] == .list(["mine"]))
     }
 
     private func real() -> GutLogEntry { GutLogEntry(type: .goodOl, at: now.addingTimeInterval(-360), dropID: "mine") }

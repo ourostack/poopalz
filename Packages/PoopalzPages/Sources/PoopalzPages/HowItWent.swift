@@ -114,12 +114,12 @@ struct HowItWent: Page {
         madeUp?.show(id, to: pals, now: now)
     }
 
-    /// A page that closes loses what the phone doesn't have yet, so it waits for that. Once it has said "Not saved", it closes.
+    /// A page that closes loses what the phone doesn't have yet, so it waits for that. Once it has said "Not saved" and isn't trying again, it closes.
     private mutating func done() -> Job? {
         if madeUp != nil {
             let saved = entry.flatMap { try? JSONDecoder().decode(Value.self, from: JSONEncoder.poopalz.encode($0)) }
             go = .back(said: .fields(["entry": saved ?? .nothing]))
-        } else if isUnsaved || yours.state != .open {
+        } else if isUnsaved && !yours.isBusy && !isQueueing || yours.state != .open {
             go = .back()
         } else {
             isClosing = true
@@ -132,24 +132,31 @@ struct HowItWent: Page {
         switch id {
         case "how-to-show":
             var drops: [Value]? = if case .value(let value, _) = outcome { value.list ?? [] } else { outcome == .failed("missing") ? [] : nil }
-            guard let drop = entry?.dropID, drops?.contains(.text(drop)) == false else { break }
-            drops?.append(.text(drop))
-            return toShow("setting-write", as: "how-to-show-more", ["value": .list(drops ?? [])])
-        case "how-to-show-more": break
+            if let drop = entry?.dropID, drops?.contains(.text(drop)) == false {
+                drops?.append(.text(drop))
+                return toShow("setting-write", as: "how-to-show-more", ["value": .list(drops ?? [])])
+            }
+            isToShow = isToShow || drops == nil
+            isQueueing = false
+            return next(isOwed: drops == nil)
+        case "how-to-show-more":
+            let isOwed = if case .value = outcome { false } else { true }
+            isToShow = isToShow || isOwed
+            isQueueing = false
+            return next(isOwed: isOwed)
         default:
             guard YourLog.isMine(id) else { return nil }
             return yours.answer(id, outcome) ?? next()
         }
-        isQueueing = false
-        return next()
     }
 
     /// What's left once the phone has answered: the pals who can see it see the change too, and then it can close.
-    private mutating func next() -> Job? {
+    /// `isOwed` when the phone just couldn't keep that they're owed it.
+    private mutating func next(isOwed: Bool = false) -> Job? {
         guard !yours.isBusy, !isQueueing else { return nil }
         noteOld()
         let wasUnsaved = isUnsaved
-        isUnsaved = yours.isUnsaved
+        isUnsaved = yours.isUnsaved || isOwed
         // Deleted on another page, or somebody else's by now.
         if yours.state == .nobody || yours.state == .open && entry == nil {
             go = .back()
