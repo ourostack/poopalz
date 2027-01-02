@@ -354,6 +354,11 @@ private actor CountingProver: RequestProver {
         }
     }
 
+    @Test(arguments: [(0, "under_300ms"), (299, "under_300ms"), (300, "under_1s"), (2_999, "under_3s"), (9_999, "under_10s"), (10_000, "longer")])
+    func whatYouDidIsCountedByRoughlyHowLongItTook(ms: Int, took: String) {
+        #expect(ProductEvent.did("drop-log", "worked", ms: ms).rawValue == "did.drop-log.worked.\(took)")
+    }
+
     @Test func countsAndReportsNeverCarryTheToken() async throws {
         let (api, _) = client()
         StubProtocol.handler = { _ in (202, Data(#"{"ok":true}"#.utf8)) }
@@ -546,7 +551,7 @@ private actor CountingProver: RequestProver {
 }
 
 @Suite struct Handles {
-    @Test(arguments: [("@Turd_Ferguson ", "turd_ferguson"), ("ARI", "ari"), ("ari-7k2", "ari-7k2")])
+    @Test(arguments: [("@Turd_Ferguson ", "turd_ferguson"), ("ARI", "ari"), ("\u{200B}ari\n", "ari"), ("ari-7k2", "ari-7k2")])
     func cleanedAsStored(input: String, handle: String) {
         #expect(Handle.clean(input) == handle)
         #expect(Handle.problem(handle) == nil)

@@ -136,7 +136,7 @@ struct Settings: Page {
                 button("settings-delete-log", "Delete all log data", "outline", tone: "destructive"),
                 button("settings-delete-account", "Delete account", "plain", tone: "destructive"),
                 // By itself, so without the line that sets it off from the one above.
-                card("counting", Array(setting("telemetry", "Send crash reports and usage counts", "Never your name, or anything from your private log.", isOn: helpsFix, turns: "reports").dropFirst())),
+                card("counting", Array(setting("telemetry", "Send crash reports and daily totals", "Like how many poos everyone logged. Never your name, or what yours were like.", isOn: helpsFix, turns: "reports").dropFirst())),
             ]
     }
 

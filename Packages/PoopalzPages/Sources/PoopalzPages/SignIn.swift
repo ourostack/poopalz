@@ -383,12 +383,7 @@ struct Typed {
 
     var props: [String: Prop] { ["text": .text(text), "edit": .text(String(edit))] }
 
-    var trimmed: String {
-        var text = text
-        while text.first?.isWhitespace == true { text.removeFirst() }
-        while text.last?.isWhitespace == true { text.removeLast() }
-        return text
-    }
+    var trimmed: String { text.trimmed }
 }
 
 private struct SendCode: Encodable { var to: String; var challenge: String }

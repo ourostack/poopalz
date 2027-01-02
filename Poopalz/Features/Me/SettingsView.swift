@@ -53,8 +53,8 @@ struct SettingsView: View {
         return PoopalzCard {
             Toggle(isOn: $telemetry.isOn) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Send crash reports and usage counts").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
-                    Text("Never your name, or anything from your private log.")
+                    Text("Send crash reports and daily totals").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
+                    Text("Like how many poos everyone logged. Never your name, or what yours were like.")
                         .font(.poopalz(.footnote, weight: .regular))
                         .foregroundStyle(Palette.muted)
                 }
