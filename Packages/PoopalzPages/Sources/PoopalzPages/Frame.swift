@@ -28,6 +28,40 @@ struct Frame: Page {
         var page: String { self == .feed ? "toilet" : rawValue }
         var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
         var id: String { "frame-\(rawValue)" }
+        /// On the bar over its page.
+        var title: String {
+            switch self {
+            case .drop: "Poopalz"
+            case .feed: "The Toilet"
+            case .pals: "My Pals"
+            case .me: "Me"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .drop: "target"
+            case .feed: "chat"
+            case .pals: "people"
+            case .me: "person"
+            }
+        }
+    }
+
+    /// How much of the frame this platform's kit draws. One that doesn't know a part draws nothing at all.
+    enum Kit {
+        /// No bar or tabs yet: ourostack/ouro-ui-apple#919 and #922.
+        case plain
+        /// The bar. Its tabs are ourostack/ouro-ui#7855.
+        case bar
+        case barAndTabs
+
+        #if os(Android)
+        static let here = Self.barAndTabs
+        #elseif os(WASI)
+        static let here = Self.bar
+        #else
+        static let here = Self.plain
+        #endif
     }
 
     private(set) var tab = Tab.drop
@@ -55,14 +89,15 @@ struct Frame: Page {
     /// What a tab asked for as it showed, which goes out once the phone has forgotten the offer.
     private var held: Job?
     private var latest: Date
+    private let kit: Kit
     private let find: @Sendable (String, Value, Date) -> (any Page)?
 
     init(given: Value, now: Date) { self.init(given: given, now: now) { Pages.open($0, given: $1, now: $2) } }
 
     /// With pages of its own, for a test.
-    init(given: Value, now: Date, find: @escaping @Sendable (String, Value, Date) -> (any Page)?) {
+    init(given: Value, now: Date, kit: Kit = .here, find: @escaping @Sendable (String, Value, Date) -> (any Page)?) {
         let asked = given["tab"]?.text.flatMap(Tab.init(rawValue:))
-        (self.find, latest, offer) = (find, now, asked == nil ? .unknown : .ended)
+        (self.kit, self.find, latest, offer) = (kit, find, now, asked == nil ? .unknown : .ended)
         if let asked { tab = asked }
         open(tab, now: now)
     }
@@ -80,6 +115,11 @@ struct Frame: Page {
             guard pressed != tab else { return nil }
             say = pressed.label
             return show(pressed, now: now)
+        }
+        // The platform's own tabs say by themselves which one is showing.
+        if event.name == "select", event.id == Self.id {
+            guard let chosen = Tab.allCases.first(where: { $0.id == event.value["tab"]?.text }), chosen != tab else { return nil }
+            return show(chosen, now: now)
         }
         if event.name == "shown" {
             if event.value["tab"] == nil {
@@ -136,6 +176,7 @@ struct Frame: Page {
 
     private mutating func endOffer() { if offer != .gone { offer = .ended } }
 
+    private static let id = "frame"
     private static let offerJob = "frame-offer", accountJob = "frame-account", welcomedJob = "frame-welcomed", forgetJob = "frame-offer-forget"
 
     /// Two tabs may call their jobs the same, so each goes out with its tab's name and number before it.
@@ -211,14 +252,41 @@ struct Frame: Page {
 
     // MARK: The page
 
-    /// The tabs are buttons until every kit draws `Screen.TabView`.
+    /// The tabs are buttons where the kit has none of its own.
     func page(now: Date) -> Node {
-        if [.unknown, .asking, .whose, .welcomed, .showing].contains(offer) { return Node("Stack", "frame") }
-        let tabs = Tab.allCases.map { one in
+        if [.unknown, .asking, .whose, .welcomed, .showing].contains(offer) { return Node("Stack", Self.id) }
+        let shown = pages[tab].map { [$0.page(now: now)] } ?? []
+        switch kit {
+        case .plain: return Node("Stack", Self.id, ["gap": "medium"], [buttons] + shown)
+        case .bar: return titled(Self.id, [buttons] + shown.map(\.untitled))
+        case .barAndTabs:
+            return Node("Screen.TabView", Self.id, ["label": "Main", "current": .text(tab.id)], Tab.allCases.map { one in
+                Node("Screen.Tab", one.id, ["label": .text(one.label), "icon": .text(one.icon)],
+                     one == tab ? [titled("\(one.id)-page", shown.map(\.untitled))] : [])
+            })
+        }
+    }
+
+    private func titled(_ id: String, _ children: [Node]) -> Node {
+        Node("Screen.Page", id, ["title": .text(tab.title), "fill": .text(Self.brown)], children)
+    }
+
+    /// `Palette.brown` in the iPhone app.
+    private static let brown = "#71421D"
+
+    private var buttons: Node {
+        Node("Stack", "frame-tabs", ["direction": "horizontal", "gap": "small"], Tab.allCases.map { one in
             Node("Screen.Button", one.id, ["label": .text(one.label), "size": "sm", "variant": one == tab ? "solid" : "plain"]
                 .merging(one == tab ? ["@label": .text("\(one.label), showing")] : [:]) { $1 })
-        }
-        return Node("Stack", "frame", ["gap": "medium"], [Node("Stack", "frame-tabs", ["direction": "horizontal", "gap": "small"], tabs)]
-            + (pages[tab].map { [$0.page(now: now)] } ?? []))
+        })
+    }
+}
+
+private extension Node {
+    /// Without its own title, which the bar over it says. The kits refuse a page that has both.
+    var untitled: Node {
+        var node = self
+        node.children.removeAll { $0.component == "Heading" && $0.props["level"] == 1 }
+        return node
     }
 }
