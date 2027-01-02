@@ -72,6 +72,15 @@ import XCTest
         picture("\(look)-idea")
     }
 
+    /// A pal who has just been drops in, and he tells you.
+    func testAVisit() throws {
+        try XCTSkipIf(look == "still-light")
+        app.open(URL(string: "poopalz-pages://open/drop?visit=yes")!)
+        see(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Your poo, with Felix’s #stanky, from '")).firstMatch)
+        Thread.sleep(forTimeInterval: 1)
+        picture("\(look)-visit")
+    }
+
     /// Down the page's edge, because a finger on the wheel turns it.
     private func down() {
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.7))
