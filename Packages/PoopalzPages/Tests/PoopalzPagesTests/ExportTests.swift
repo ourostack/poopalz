@@ -69,6 +69,60 @@ import Testing
         #expect(texts(Export(given: try given(entries(1)), now: now)).contains { $0.hasPrefix("1 drop, with") })
     }
 
+    // MARK: The log of whoever is signed in
+
+    @Test func aSignedInPersonExportsTheirOwn() throws {
+        let theirs = entries(2)
+        var page = Export(given: try given(entries(5), name: "Nobody"), now: now), phone = FakePhone("sam", theirs)
+        show(&page, &phone)
+        #expect(texts(page).contains { $0.hasPrefix("2 drops, with") })
+        let pdf = answer(&page, press(&page, "export-pdf"), words: ["a", "b", "now"])
+        let lines = asks(pdf)?["pages"]?.list?.first?.list?.compactMap { $0["text"]?.text } ?? []
+        #expect(lines.contains("Made-up · 2 drops · exported now"))
+        #expect(phone.log() == theirs)
+    }
+
+    @Test func aLogThatIsLockedOrNotReadYetIsNeverAMadeUpOne() {
+        var page = Export(given: .nothing, now: now), phone = FakePhone("sam", entries(2))
+        let first = page.hear(Event(id: "export", name: "shown"), now: now)
+        #expect(!texts(page).contains { $0.contains("drops") || $0.contains("can’t be read") } && press(&page, "export-pdf") == nil)
+        phone.refuses["gut-log.json"] = "locked"
+        serve(first, &page, &phone)
+        #expect(texts(page).contains("Your log can’t be read right now.") && press(&page, "export-pdf") == nil)
+        // They come back to the app once the phone is unlocked.
+        phone.refuses = [:]
+        show(&page, &phone)
+        #expect(texts(page).contains { $0.hasPrefix("2 drops, with") })
+    }
+
+    @Test func anEmptyLogHasNothingToShare() {
+        var page = Export(given: .nothing, now: now), phone = FakePhone("sam")
+        show(&page, &phone)
+        #expect(texts(page).contains("Nothing logged yet") && !page.page(now: now).children.contains { $0.id == "export-pdf" })
+        #expect(press(&page, "export-pdf") == nil)
+    }
+
+    @Test func aPooAddedMeanwhileDoesntSpoilTheFile() {
+        var page = Export(given: .nothing, now: now), phone = FakePhone("sam", entries(2))
+        show(&page, &phone)
+        let times = press(&page, "export-csv")
+        phone.files["gut-log.json"] = FakePhone.saved(entries(3))
+        show(&page, &phone)
+        #expect(asks(answer(&page, times, minutes: [0, 0, 0]))?["do"] == "csv")
+        #expect(texts(page).contains { $0.hasPrefix("3 drops, with") })
+    }
+
+    @Test(arguments: ["robin", nil]) func aFileStopsWhenSomebodyElseIsHere(now who: String?) {
+        var page = Export(given: .nothing, now: now), phone = FakePhone("sam", entries(2))
+        show(&page, &phone)
+        let times = press(&page, "export-csv")
+        phone.settings["poopalz.account"] = nil
+        if let who { phone.signIn(who) }
+        show(&page, &phone)
+        #expect(answer(&page, times, minutes: [0, 0, 0]) == nil)
+        #expect(busy(page).isEmpty && !texts(page).contains("That didn’t work. Try again."))
+    }
+
     // MARK: The report
 
     @Test func everyRowStaysWholeAndOnThePage() {
@@ -107,6 +161,13 @@ import Testing
 
     private func given(_ log: GutLog, name: String = "Me") throws -> Value {
         .fields(["name": .text(name), "log": try JSONDecoder().decode(Value.self, from: JSONEncoder.poopalz.encode(log))])
+    }
+
+    private func show(_ page: inout Export, _ phone: inout FakePhone) { serve(page.hear(Event(id: "export", name: "shown"), now: now), &page, &phone) }
+
+    private func serve(_ job: Job?, _ page: inout Export, _ phone: inout FakePhone) {
+        var next = job
+        while let job = next, let said = phone.answer(job) { next = page.answer(job.id, said, now: now) }
     }
 
     private func press(_ page: inout Export, _ id: String) -> Job? { page.hear(Event(id: id, name: "press"), now: now) }
