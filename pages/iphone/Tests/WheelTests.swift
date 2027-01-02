@@ -83,8 +83,14 @@ import XCTest
 
     /// Down the page's edge, because a finger on the wheel turns it.
     private func down() {
+        let title = app.staticTexts["Poopalz"].firstMatch, wheel = app.descendants(matching: .any)["Poo wheel"].firstMatch
+        see(title)
+        let (bar, place) = (title.frame, wheel.frame)
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.7))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.2)))
+        // The page goes under its bar, which keeps it clear of the clock.
+        XCTAssertLessThan(wheel.frame.minY, place.minY, "nothing scrolled")
+        XCTAssertEqual(title.frame.minY, bar.minY, accuracy: 1, "the title scrolled away")
     }
 
     func testStandingStill() throws {

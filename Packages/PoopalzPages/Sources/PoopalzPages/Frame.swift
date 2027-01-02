@@ -49,18 +49,14 @@ struct Frame: Page {
 
     /// How much of the frame this platform's kit draws. One that doesn't know a part draws nothing at all.
     enum Kit {
-        /// No bar or tabs yet: ourostack/ouro-ui-apple#919 and #922.
-        case plain
-        /// The bar. Its tabs are ourostack/ouro-ui#7855.
+        /// The bar. Its tabs are ourostack/ouro-ui#7855 on the web and ourostack/ouro-ui-apple#922 on iPhone.
         case bar
         case barAndTabs
 
         #if os(Android)
         static let here = Self.barAndTabs
-        #elseif os(WASI)
-        static let here = Self.bar
         #else
-        static let here = Self.plain
+        static let here = Self.bar
         #endif
     }
 
@@ -259,7 +255,6 @@ struct Frame: Page {
         if [.unknown, .asking, .whose, .welcomed, .showing].contains(offer) { return Node("Stack", Self.id) }
         let shown = pages[tab].map { [$0.page(now: now)] } ?? []
         switch kit {
-        case .plain: return Node("Stack", Self.id, ["gap": "medium"], [buttons] + shown)
         case .bar: return titled(Self.id, [buttons] + shown.map(\.untitled))
         case .barAndTabs:
             return Node("Screen.TabView", Self.id, ["label": "Main", "current": .text(tab.id)], Tab.allCases.map { one in

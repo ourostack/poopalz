@@ -19,7 +19,7 @@ packages:
     path: ../../Packages/PoopalzPages
   OuroUIApple:
     url: https://github.com/ourostack/ouro-ui-apple
-    revision: 1b350e392eaef11231ac9a32ce02208a684d7fca # main, which wraps long words in a row, until a release has it
+    revision: e47691c8c7956f17e99b582eda8bcf59ce519bd4 # main, which draws Screen.Page, until a release has it
 targets:
   Pages:
     type: application
