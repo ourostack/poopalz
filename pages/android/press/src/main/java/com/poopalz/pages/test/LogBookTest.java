@@ -44,7 +44,7 @@ public class LogBookTest {
     public void addingOneFromEarlier() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/log com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/log com.poopalz.pages");
             see(By.text("Your log"));
             see(By.textStartsWith("💩 "));
             picture(look);
@@ -65,7 +65,7 @@ public class LogBookTest {
             picture(look + "-added");
             see(By.text("😷 Stanky"));
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }
