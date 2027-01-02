@@ -5,6 +5,7 @@ When the shared pages take over from the app in [`Poopalz`](../Poopalz), nobody 
 "Shared pages" says whether [`OuroApp`](https://github.com/ourostack/ouro-ui-apple/tree/main/Sources/OuroApp), which runs them on an iPhone, can open a thing as it is.
 
 - **Yes:** the bytes, under their own name. The rules for what's in them are still in `PoopalzCore`.
+- **Once told where:** the same, after the app has said where the thing is when it makes its store. `SavedSetsBothWaysTests` shows how.
 - **No:** it can't reach it.
 
 A date is written in one of two ways, except in `diagnostics.json`. **Text dates** are UTC with exactly three decimals, such as `2026-12-22T14:05:09.120Z` (`JSONEncoder.poopalz`). **Number dates** are seconds since 1 January 2001, UTC (a plain `JSONEncoder`).
@@ -21,7 +22,7 @@ All in `Library/Application Support/Poopalz/`. The folder is marked to stay out 
 | `<any of those>.damaged-<UUID>` | A log that couldn't be read, moved aside so it's never written over | Whatever was there | Nothing reads it. It goes when its log is deleted. | No: it can't list the folder |
 | `outbox-<account id>.json` | Drops one account hasn't sent yet | `Outbox`: `items` of `OutboxDrop`, text dates | `OutboxFile`. It finds them by listing the folder. | Yes, if the account is known |
 | `outbox.json` | The same for nobody yet, or from a build that kept one for the whole phone. It joins the next person's. | The same | `OutboxFile` | Yes |
-| `pictures/<log entry id>.jpg` | The private picture of one poo, at most 1600 pixels on its longest side. iOS keeps it locked while the phone is. | JPEG | `PrivatePictures` | Yes, but a picture it saves is open after the first unlock, which is weaker |
+| `pictures/<log entry id>.jpg` | The private picture of one poo, at most 1600 pixels on its longest side. iOS keeps it locked while the phone is. | JPEG | `PrivatePictures` | Yes. Without `protectFiles(in: "pictures")`, one it saves is open after the first unlock, which is weaker. |
 | `diagnostics.json` | Up to 50 crash and hang reports that haven't been sent | A list of `DiagnosticsReport`, from app-services. Its times are text without decimals, such as `2026-12-22T14:05:09Z`. | `Telemetry` | Yes |
 
 The export for a doctor is made in `tmp/export/` and isn't needed again.
@@ -31,14 +32,14 @@ The export for a doctor is made in `tmp/export/` and isn't needed again.
 | Service | Account | What it is | Kept where | Read by | Shared pages |
 | --- | --- | --- | --- | --- | --- |
 | `com.poopalz.app` | `api-token` | What says who you are to our server, as UTF-8 text | This phone only | `KeychainTokenStore` | Yes |
-| `com.poopalz.app.log-key` | `<account id>.<key id>` | The key to a backed-up log: 32 bytes | iCloud Keychain, so a new phone gets it | `LogBackup` | No: one service for each app, and nothing from iCloud Keychain |
-| `com.poopalz.app.log-key` | `<account id>.bowl.<key id>` | The private key that opens what an inner-bowl pal shows you: 32 bytes | iCloud Keychain | `InnerBowl` | No, the same |
+| `com.poopalz.app.log-key` | `<account id>.<key id>` | The key to a backed-up log: 32 bytes | iCloud Keychain, so a new phone gets it | `LogBackup` | Once told where: `keepKeys(startingWith: "log-key/", inService: "com.poopalz.app.log-key", synced: true)`. The shared pages then call it `log-key/<account id>.<key id>`. |
+| `com.poopalz.app.log-key` | `<account id>.bowl.<key id>` | The private key that opens what an inner-bowl pal shows you: 32 bytes | iCloud Keychain | `InnerBowl` | Once told where, the same |
 
 All three can be read after the first unlock. **Losing a log key can lose the log for good:** with a new phone and no key, the backup can't be opened.
 
 ## Settings
 
-In the app's own `UserDefaults`. **The shared pages can't open any of these:** `OuroApp` keeps its settings in files of its own. A setting named "for each account" ends in a dot and the account's id. Where nobody has signed in yet, some end in just the dot.
+In the app's own `UserDefaults`. The shared pages can open them once told where, with `keepSettingsInUserDefaults()`. **Without it they find none of these**, because `OuroApp` keeps its settings in files of its own. A setting named "for each account" ends in a dot and the account's id. Where nobody has signed in yet, some end in just the dot.
 
 ### Whose things these are
 

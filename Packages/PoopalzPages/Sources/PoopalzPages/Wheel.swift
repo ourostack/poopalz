@@ -308,7 +308,7 @@ extension PooType {
 }
 
 /// Such as "Felix and Maya", or "Felix, Maya, and 3 more".
-private func names(_ people: [PersonRef]) -> String {
+func names(_ people: [PersonRef]) -> String {
     let all = people.count > 3 ? people.prefix(2).map(\.name) + ["\(people.count - 2) more"] : people.map(\.name)
     return all.count < 3 ? all.joined(separator: " and ") : "\(all.dropLast().joined(separator: ", ")), and \(all[all.count - 1])"
 }
