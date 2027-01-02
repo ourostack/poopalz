@@ -8,7 +8,7 @@ The two websites are one npm package, here in `sites/`, built the way `astro.con
 |---|---|---|
 | poopalz.com | `com/` | The fun side: home, `/get` (the one link to the app, from [get-the-app](https://github.com/ourostack/get-the-app)), `/beta` (TestFlight invite box), `/android` (the list for when it lands there), `/p/<code>` (a pal invite, naming who sent it: `src/invite.js`, with its preview picture at `/p/<code>/card.png`), `/support`. `/privacy` redirects to the .org. Also serves the files that let its links open the app, Apple's app-site-association and Android's `assetlinks.json`, and `POST /api/beta`. |
 | poopalz.org | `org/` | The health side: home, `/checkup`, `/45`, `/privacy` (the app's privacy policy), `/health-privacy` (the separate health data policy Washington and Nevada ask for), `/about`. Static only. |
-| app.poopalz.com | `app/` | Poopalz in a browser, an npm package of its own: [Ouro UI](https://ui.ouroboros.bot)'s React screen drawing the pages in [`Packages/PoopalzPages`](../Packages/PoopalzPages), which are Swift built for the browser. `app/build.sh` builds it. It isn't live yet ([#512](https://github.com/ourostack/poopalz/issues/512)). |
+| app.poopalz.com | `app/` | Poopalz in a browser, an npm package of its own: [Ouro UI](https://ui.ouroboros.bot)'s React screen drawing the pages in [`Packages/PoopalzPages`](../Packages/PoopalzPages), which are Swift built for the browser. `app/build.sh` builds it. Nothing links to it and search engines are asked to leave it out, because it can't keep your log yet ([#512](https://github.com/ourostack/poopalz/issues/512)). |
 
 All the art is Ari's own, copied from `brand/original/` (rebuild it there, then copy again):
 
@@ -56,6 +56,8 @@ cd sites && npm ci && npm test && npm run build
 ```
 
 Both custom domains (apex and www) are attached by `routes` in each `wrangler.toml`.
+
+The web app goes out by itself, with [`deploy-web-app.yml`](../.github/workflows/deploy-web-app.yml), because its pages need Swift to build.
 
 ## The beta box (`POST /api/beta`)
 
