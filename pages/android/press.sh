@@ -6,7 +6,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 adb install -r press/build/outputs/apk/press/press-press.apk
 adb shell am instrument -w -e listener com.poopalz.pages.test.WhenItFails com.poopalz.pages.test/androidx.test.runner.AndroidJUnitRunner > >(tee pictures/said.txt) &
 press=$!
-# The slowest page takes under three minutes, so a press that has said nothing for six is stuck.
+# The slowest page takes about three minutes, so a press that has said nothing for six is stuck.
 said=-1
 while kill -0 $press 2>/dev/null; do
   sleep 2
