@@ -13,5 +13,6 @@ jobs:
       pull-requests: read
     uses: ourostack/.github/.github/workflows/closed-pr-runs-reusable.yml@main
     with:
-      # They run on pull requests and nowhere else by themselves, so no run on main would find what they find.
-      keep: two-phones.yml
+      # Its two-phone walk starts once the required checks have passed, which is when most pull requests merge. It runs on
+      # pull requests and nowhere else by itself, so no run on main would find what it finds.
+      keep: ci.yml
