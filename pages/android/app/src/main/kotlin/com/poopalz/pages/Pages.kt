@@ -6,6 +6,8 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.Modifier
 import bot.ouro.ui.app.OuroApp
 import bot.ouro.ui.app.OuroAppScreen
 import bot.ouro.ui.app.OuroBrain
@@ -25,7 +27,8 @@ class PagesActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             OuroTheme(AppLook) {
-                OuroAppScreen((application as PagesApp).pages)
+                // Above the keyboard, so all of a page can still be scrolled to while it's up.
+                OuroAppScreen((application as PagesApp).pages, Modifier.imePadding())
             }
         }
     }
