@@ -103,10 +103,12 @@ Lose one of these and something a person did, such as deleting a drop, never hap
 | Name | What it is | Format |
 | --- | --- | --- |
 | `poopalz.poopingOffer` | How far they are with adding the shortcut | Text: `new`, `pings`, `add`, `beenToShortcuts` or `worked` |
-| `poopalz.askedPooping` | When it last asked | Date |
-| `poopalz.ranPooping` | When the shortcut last ran, and the ask before it | JSON as data, number dates: `at`, `showed`, `before` |
+| `poopalz.poopingAsks.<account id>` | How often they want it, its last asks and what came of them. **Losing it would ask somebody who turned it off.** | JSON as data, number dates: `howOften` (`upToThree`, `onceADay` or `off`), `asks`, `opened`, `saidAway`, `saidWeekly`, `hasRun` (the shortcut has run here) |
+| `poopalz.askedPooping` | When it last asked, until the one above is saved | Date |
+| `poopalz.ranPooping` | When the shortcut last ran | JSON as data, number dates: `at`, `showed` |
 | `poopalz.poopingMet` | They've seen the classic line | Yes or no |
 | `poopalz.poopingDeck` | Which lines are left to deal | JSON as data: `left`, `last` |
+| `poopalz.poopingRested` | When the line that rests for a month last showed | Date |
 | `poopalz.poopingLast` | The last line shown and what came of it | JSON as data, number dates |
 
 ### Counting and the toilet's character
@@ -126,7 +128,7 @@ Lose one of these and something a person did, such as deleting a drop, never hap
 | --- | --- | --- |
 | Drops iOS sends by itself when there's signal | Background session `com.poopalz.app.drops`. Each task's description is the drop as JSON. | Open that session, or drops iOS has taken go without the app hearing. They're in the outbox too, and carry the same key, so nothing is lost or sent twice. **Signing out has to cancel them,** as today's app does, or they can still go as the person who left. |
 | Notification permission and the push token | The app's bundle id, `com.poopalz.app` | The same bundle id |
-| The "pooping?" notification | `pooping`, with the line in `userInfo["line"]`, except for the classic one | A tap on one from before has to open the wheel |
+| The "pooping?" notification | `pooping`, with the line in `userInfo["line"]`, except for ones that aren't counted, and which ask it was in `userInfo["asked"]`, in seconds since 1970 | A tap on one from before has to open the wheel |
 | Notifications from pals that are still on the phone | Each carries `kind`, `dropId`, `liveDropId` and `invite`, as `PushRoute` reads them | A tap has to open the same place |
 | Reacting from a notification | Category `drop`, with four buttons, each named by its emoji | The same category and names, or the buttons on one that's already there do nothing |
 | The notice that a reaction from a notification didn't go | A notification named by the drop's id | A tap on one from before has to open the drop |

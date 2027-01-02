@@ -25,6 +25,7 @@ struct PoopingAskPage: View {
                 example
                 switch model.dropDown {
                 case .shows:
+                    howOften
                     if model.hasReadyMade {
                         PoopingAddCard(heading: "1. Add the shortcut", inFull: true) { openURL(Links.poopingShortcut) }
                         PoopingRunCard(heading: "2. Let it run")
@@ -53,10 +54,26 @@ struct PoopingAskPage: View {
             VStack(alignment: .leading, spacing: 10) {
                 cardHeading("A nudge while you scroll")
                 words("Open an app you scroll on the loo and a small “pooping?” drops down. Tap it and you’re on the wheel. After the first time, it asks in different ways.")
-                words("It asks once a day at most, around when you usually go, and never just after you’ve been. Poopalz doesn’t know which app you opened.")
+                words("It asks around when you usually go, and never just after you’ve been. If you don’t answer for a while, it asks less. Poopalz doesn’t know which app you opened.")
                 if model.dropDown == .shows {
                     OuroButton("Try it now", systemImage: "hand.tap.fill", variant: .soft, shape: .pill) { Task { await model.tryPooping() } }
                         .accessibilityIdentifier("pooping.try")
+                }
+            }
+        }
+    }
+
+    private var howOften: some View {
+        @Bindable var model = model
+        return PoopalzCard {
+            VStack(alignment: .leading, spacing: 10) {
+                cardHeading("How often it asks")
+                VStack(alignment: .leading, spacing: 0) {
+                    OuroSelect("How often it asks", selection: $model.howOftenPooping, hideLabel: true, options: PoopingAsks.HowOften.allCases.map { OuroSelectOption($0.words, value: $0) })
+                        .accessibilityIdentifier("pooping.howOften")
+                    TimelineView(.everyMinute) { context in
+                        if let why = model.whyPoopingIsQuiet()?.words(at: context.date) { words("\(why)").padding(.top, 10).accessibilityIdentifier("pooping.quiet") }
+                    }
                 }
             }
         }
@@ -217,6 +234,36 @@ private struct SaysPoopingRun: ViewModifier {
                 guard let run = model.poopingRun, (try? await Task.sleep(for: .seconds(1))) != nil else { return }
                 AccessibilityNotification.Announcement(run.words).post()
             }
+    }
+}
+
+extension PoopingAsks.HowOften {
+    var words: String {
+        switch self {
+        case .upToThree: "Up to 3 a day"
+        case .onceADay: "Once a day"
+        case .off: "Off"
+        }
+    }
+}
+
+extension PoopingAsks.Quiet {
+    /// Nil when what they picked says it already.
+    func words(at now: Date) -> String? {
+        func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+        func day(_ date: Date) -> String { Calendar.current.isDate(date, inSameDayAs: now) ? time(date) : "tomorrow" }
+        return switch self {
+        case .off: nil
+        case .askedToday(_, _, let until, easedOff: true): "Quiet until \(day(until)). It’s down to once a day until you answer one."
+        case .askedToday(1, let at, let until, _): "Quiet until \(day(until)), because it asked at \(time(at))."
+        case .askedToday(let times, _, let until, _): "Quiet until \(day(until)), because it’s asked \(times) times."
+        case .onceAWeek(let until): "Quiet until \(until.formatted(.dateTime.weekday(.wide).day().month(.wide))). It’s down to once a week until you answer one."
+        case .went(let at, let until): "Quiet until \(time(until)), because you went at \(time(at))."
+        case .warned(let at, let until): "Quiet until \(time(until)), because you logged a 🚨 at \(time(at))."
+        case .justAsked(let at, let until): "Quiet until \(time(until)), because it asked at \(time(at))."
+        case .early(let until): "Quiet until \(time(until)), as it doesn’t know your times yet."
+        case .notTheirTime: "Quiet right now, because you usually go at other times."
+        }
     }
 }
 

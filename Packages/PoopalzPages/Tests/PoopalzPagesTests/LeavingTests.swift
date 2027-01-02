@@ -10,14 +10,14 @@ struct LeavingTests {
     private static let drop = "0B8F7A5E-0000-4000-8000-00000000000A"
     private static let log = Data(#"{"entries":[{"id":"\#(drop)"}]}"#.utf8)
     /// What only the person who was here needs.
-    private static let whoWasHere: Set = ["account", "onboarded", "pals", "ownWords", "lastLines", "sawStreaks", "sawReactions", "ranPooping", "poopingDeck", "poopingLast", "poopingMet", "poopingOffer"]
+    private static let whoWasHere: Set = ["account", "onboarded", "pals", "ownWords", "lastLines", "sawStreaks", "sawReactions", "ranPooping", "poopingDeck", "poopingLast", "poopingMet", "poopingRested", "poopingOffer"]
     private static let others: Set = ["backup.PAL", "toShow.PAL"]
 
     /// Sam's phone, with everything the app keeps on it, and some of what a pal who was here before left.
     private func phone(at path: String = "settings") throws -> FakeHost {
         var it = try FakeHost(path, phone: FakeHost.sam, keys: FakeHost.samsToken)
         for name in Self.whoWasHere.union(["inviteIsDead", "pendingInvite", "pushAsked", "pushAskedAtDrop", "askedPooping"]) where it.phone["poopalz.\(name)"] == nil { it.phone["poopalz.\(name)"] = .flag(true) }
-        for name in ["toShow", "toDelete", "findableToSend", "toMove", "zones", "invited", "tooOld"] { it.phone["poopalz.\(name).SAM"] = .list(["a"]) }
+        for name in ["toShow", "toDelete", "findableToSend", "toMove", "zones", "poopingAsks", "invited", "tooOld"] { it.phone["poopalz.\(name).SAM"] = .list(["a"]) }
         let backup = { (key: String) in Value.fields(["$bytes": .text(Data(#"{"keyID":"\#(key)"}"#.utf8).base64EncodedString())]) }
         it.phone["poopalz.backup.SAM"] = backup("k1")
         it.phone["poopalz.bowl.SAM"] = .list(["b1"])

@@ -179,7 +179,7 @@ struct PoopingAsk: Page {
         guard let dropDown else { return top }
         let example = card("example", "A nudge while you scroll", [
             words("example-how", "Open an app you scroll on the loo and a small “pooping?” drops down. Tap it and you’re on the wheel. After the first time, it asks in different ways."),
-            words("example-when", "It asks once a day at most, around when you usually go, and never just after you’ve been. Poopalz doesn’t know which app you opened."),
+            words("example-when", "It asks around when you usually go, and never just after you’ve been. If you don’t answer for a while, it asks less. Poopalz doesn’t know which app you opened."),
         ] + (dropDown == .shows ? [button("pooping-try", "Try it now", "soft")] : []))
         guard dropDown == .shows else { return top + [example, pings(dropDown)] }
         return top + [example] + (hasReadyMade ? [add("1. Add the shortcut", inFull: true), runIt("2. Let it run", "soft"), automation] : [byHand])

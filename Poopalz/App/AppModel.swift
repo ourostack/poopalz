@@ -276,6 +276,9 @@ final class AppModel {
         static let pendingInvite = "poopalz.pendingInvite"
         static let inviteIsDead = "poopalz.inviteIsDead"
         static let poopingOffer = "poopalz.poopingOffer"
+        /// Followed by the account id.
+        static let poopingAsks = "poopalz.poopingAsks"
+        /// When it last asked, from before it kept more than that.
         static let askedPooping = "poopalz.askedPooping"
         static let ranPooping = "poopalz.ranPooping"
         static let zones = "poopalz.zones"
@@ -331,7 +334,7 @@ final class AppModel {
                                  ideaBoards: config.ideasBoard.map { .service($0, at: config.ideasBase) } ?? .pretend(offline: UserDefaults.standard.bool(forKey: "PoopalzIdeasOffline"), finished: UserDefaults.standard.string(forKey: "PoopalzIdeaIsIn")), permission: pretendPings.map { .pretend($0) } ?? .system,
                                  hasReadyMade: UserDefaults.standard.object(forKey: "PoopalzReadyMade") == nil ? systemHasReadyMade : UserDefaults.standard.bool(forKey: "PoopalzReadyMade"), now: fakeNow())
             // As if Shortcuts had just run it, which no test here can make it do.
-            if UserDefaults.standard.bool(forKey: "PoopalzRanPooping") { defaults.set(try? JSONEncoder().encode(PoopingAskRun(at: .now, showed: true, before: nil)), forKey: Keys.ranPooping) }
+            if UserDefaults.standard.bool(forKey: "PoopalzRanPooping") { defaults.set(try? JSONEncoder().encode(PoopingAskRun(at: .now, showed: true)), forKey: Keys.ranPooping) }
             // The new fake has no backup, which would look like another phone turning it off.
             if let id = saved?.id, !model.backup.isOff(accountID: id) { model.backup.forget(accountID: id) }
             let crowd = UserDefaults.standard.integer(forKey: "PoopalzCrowd")
@@ -701,6 +704,7 @@ final class AppModel {
         defaults.removeObject(forKey: findableToSendKey(id))
         defaults.removeObject(forKey: toMoveKey(id))
         defaults.removeObject(forKey: zonesKey(id))
+        defaults.removeObject(forKey: poopingAsksKey(id))
         forgetWaiting(of: id)
         return eraseLog(of: id)
     }
@@ -2707,25 +2711,65 @@ final class AppModel {
         guard isOnboarded else { return }
         noteZone()
         guard await permission.dropDown() == .shows, isOnboarded else { return defaults.removeObject(forKey: Keys.ranPooping) }
-        let last = defaults.object(forKey: Keys.askedPooping) as? Date
-        var showed = PoopingAsk.shouldAsk(at: now(), log: log.entries, lastAsked: last, zones: zones)
-        if showed {
+        let at = now()
+        var showed = false
+        if !poopingAsks.hasRun { poopingAsks.ran() }
+        if case .ask(let nowAndThen) = poopingAsks.verdict(at: at, log: log.entries, zones: zones) {
+            let moment = poopingAsks.moment(at: at, log: log.entries)
             // Before it shows, so two apps opened together ask once.
-            defaults.set(now(), forKey: Keys.askedPooping)
-            poopingLines.settle(at: now())
-            let line = poopingLines.next()
-            showed = await permission.showPooping(line)
-            if showed { poopingLines.showed(line, at: now()) } else { defaults.set(last, forKey: Keys.askedPooping) }
+            poopingAsks.asked(at: at, nowAndThen: nowAndThen, log: log.entries)
+            poopingLines.settle(at: at)
+            let line = poopingLines.next(moment, at: at)
+            showed = await showPooping(line, asked: at)
+            if showed {
+                poopingLines.showed(line, at: at)
+                if line == .away || line == .easingOff { poopingAsks.said(moment) }
+            } else { poopingAsks.takeBack(at) }
         }
-        defaults.set(try? JSONEncoder().encode(PoopingAskRun(at: now(), showed: showed, before: last)), forKey: Keys.ranPooping)
+        defaults.set(try? JSONEncoder().encode(PoopingAskRun(at: at, showed: showed)), forKey: Keys.ranPooping)
     }
 
-    /// The last time the shortcut ran, and which ask came before it. Saved, because iOS can close Poopalz while Shortcuts
+    /// What it asked lately, what came of it, and how often they want it. Kept on this phone, under whoever was here.
+    private(set) var poopingAsks: PoopingAsks {
+        get {
+            _ = poopingAsksChanged
+            let saved = account.flatMap { defaults.data(forKey: poopingAsksKey($0.id)) }.flatMap { try? JSONDecoder().decode(PoopingAsks.self, from: $0) }
+            return saved ?? PoopingAsks(lastAsked: defaults.object(forKey: Keys.askedPooping) as? Date)
+        }
+        set {
+            guard let account, let data = try? JSONEncoder().encode(newValue) else { return }
+            defaults.set(data, forKey: poopingAsksKey(account.id))
+            defaults.removeObject(forKey: Keys.askedPooping)
+            poopingAsksChanged += 1
+        }
+    }
+    private var poopingAsksChanged = 0
+    private func poopingAsksKey(_ id: String) -> String { "\(Keys.poopingAsks).\(id)" }
+
+    var howOftenPooping: PoopingAsks.HowOften {
+        get { poopingAsks.howOften }
+        set { poopingAsks.howOften = newValue }
+    }
+
+    /// Why it wouldn't ask right now. Nil when it would, and before the shortcut has run, as that's why then.
+    func whyPoopingIsQuiet() -> PoopingAsks.Quiet? {
+        guard poopingAsks.hasRun else { return nil }
+        return if case .quiet(let why) = poopingAsks.verdict(at: now(), log: log.entries, zones: zones) { why } else { nil }
+    }
+
+    /// When one last dropped down, so coming to the front doesn't take away the one they're looking at.
+    @ObservationIgnored private var poopingShown: Date?
+
+    private func showPooping(_ line: PoopingLine, asked: Date? = nil) async -> Bool {
+        poopingShown = now()
+        return await permission.showPooping(line, asked)
+    }
+
+    /// The last time the shortcut ran. Saved, because iOS can close Poopalz while Shortcuts
     /// asks whether to allow it.
     private struct PoopingAskRun: Codable {
         let at: Date
         let showed: Bool
-        let before: Date?
     }
 
     /// iOS asks once. After that, only its Settings can let it drop down.
@@ -2734,9 +2778,13 @@ final class AppModel {
     }
 
     /// Shows it once so they can see it. Today's ask is still to come.
-    func tryPooping() async { _ = await permission.showPooping(.classic) }
+    func tryPooping() async { _ = await showPooping(.classic) }
 
-    func tappedPooping(_ line: String?) { poopingLines.tapped(line) }
+    /// `asked` is which ask it was. One from "Try it now" has none, and is no answer.
+    func tappedPooping(_ line: String?, asked: Date? = nil) {
+        poopingLines.tapped(line)
+        if let asked { poopingAsks.tapped(asked) }
+    }
 
     func tryPoopingShortcut() { poopingRun = nil }
 
@@ -2757,11 +2805,11 @@ final class AppModel {
         guard worked else { return poopingRun = .failed }
         guard let ran, abs(now().timeIntervalSince(ran.at)) < 5 * 60 else { return poopingRun = .quiet }
         if ran.showed {
-            defaults.set(ran.before, forKey: Keys.askedPooping)
+            poopingAsks.takeBack(ran.at)
             poopingLines.takeBack()
             poopingRun = .worked
         } else {
-            let showed = await permission.showPooping(.classic)
+            let showed = await showPooping(.classic)
             guard isOnboarded else { return }
             poopingRun = showed ? .worked : .quiet
         }
@@ -2808,6 +2856,9 @@ final class AppModel {
         if poopingOffer != nil { _ = await learnPings() }
         guard isOnboarded else { return }
         noteZone()
+        poopingAsks.openedPoopalz(at: now())
+        // "Run it once" comes straight back here with its banner still up.
+        if poopingShown.map({ abs(now().timeIntervalSince($0)) > 10 }) ?? true { permission.clearPooping() }
         poopingLines.settle(at: now())
         telemetry.sendKept()
         Task {
