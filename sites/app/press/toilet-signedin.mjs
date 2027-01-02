@@ -124,7 +124,7 @@ export default async function ({ page, wrong, see, picture }) {
   await picture("offline");
   online = true;
   await page.getByRole("button", { name: "Try again" }).click();
-  await page.getByText("You’re offline").waitFor({ state: "hidden" });
+  await page.getByText("You’re offline", { exact: true }).waitFor({ state: "hidden" });
 
   await page.getByRole("button", { name: "Barge in on Maya" }).click();
   await page.getByRole("heading", { name: "Maya's loo" }).waitFor();
