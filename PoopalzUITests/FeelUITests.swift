@@ -3,14 +3,15 @@ import OuroFeelCore
 import XCTest
 import notify
 
-/// Ouro Feel on every main screen, on every pull request that changes the app, so before every TestFlight build. Each
-/// test runs one check on every screen; to add a screen, add it to `screens`.
+/// Ouro Feel on every main screen, on every pull request that changes the app, so before every TestFlight build. Opening
+/// a screen takes longer than most checks, so those that leave it as they found it share one visit. To add a screen, add
+/// it to `screens`.
 @MainActor
 final class FeelUITests: XCTestCase {
     /// What `-PoopalzTab` opens, and what shows once it has.
     private static let screens = [("wheel", "wheel.drop"), ("dropped", "celebration.done"), ("feed", "feed.react"), ("pals", "pals.addButton"), ("me", "me.count"), ("settings", "me.telemetry"), ("pooping", "pooping.try"), ("ideas", "Your idea")]
 
-    private func onEveryScreen(except skipped: Set<String> = [], adding arguments: [String] = [], picture: Bool = false, _ check: (OuroFeel) -> Void) {
+    private func onEveryScreen(except skipped: Set<String> = [], adding arguments: [String] = [], picture: Bool = false, _ check: (_ tab: String, _ feel: OuroFeel) -> Void) {
         continueAfterFailure = true
         for (tab, landmark) in Self.screens where !skipped.contains(tab) {
             XCTContext.runActivity(named: tab) { _ in
@@ -49,19 +50,28 @@ final class FeelUITests: XCTestCase {
                     shot.lifetime = .keepAlways
                     add(shot)
                 }
-                check(OuroFeel(app))
+                check(tab, OuroFeel(app))
             }
         }
     }
 
-    func testEverythingSitsInsideTheWindow() { onEveryScreen { $0.expect($0.insideWindow(poses: [.portrait])) } }
-    /// Not the wheel or the loo: a drag turns one, and throws a poo in the other, which makes your face hop. That's what
-    /// they're for. Their width is `insideWindow`'s to judge.
-    func testNothingPansSideways() { onEveryScreen(except: ["wheel", "dropped"]) { $0.expect($0.viewportHolds(poses: [.portrait])) } }
-    /// Nothing sits under the clock, the tabs or a floating button (Ari's phone, 2026-12-22), and words are whole, keep a
-    /// margin from the sides and are meant for people. An iPhone Duo starts shut, so feel-duo.yml runs this on its
-    /// cover; the Duo tour looks at the cover again after folding.
-    func testEveryScreenReadsWell() { onEveryScreen(picture: true) { $0.expect($0.look()) } }
+    /// Four checks in one visit to each screen, and each one that fails says so by itself:
+    ///
+    /// - Everything sits inside the window, and every target is big enough. Both only read the screen.
+    /// - It reads well: nothing sits under the clock, the tabs or a floating button (Ari's phone, 2026-12-22), and words are
+    ///   whole, keep a margin from the sides and are meant for people. An iPhone Duo starts shut, so feel-duo.yml runs this
+    ///   on its cover; the Duo tour looks at the cover again after folding. It comes before any drag, since part of it is
+    ///   about a page nobody has scrolled.
+    /// - Nothing pans sideways. Not the wheel or the loo: a drag turns one, and throws a poo in the other, which makes your
+    ///   face hop. That's what they're for. Their width is `insideWindow`'s to judge.
+    func testEveryScreenFitsAndReadsWell() {
+        onEveryScreen(picture: true) { tab, feel in
+            feel.expect(feel.insideWindow(poses: [.portrait]))
+            feel.expect(feel.targetsBigEnough(poses: [.portrait]))
+            feel.expect(feel.look())
+            if !["wheel", "dropped"].contains(tab) { feel.expect(feel.viewportHolds(poses: [.portrait])) }
+        }
+    }
     /// The same for sheets at full height, which reach up beside a shut iPhone Duo's clock (anyhoo#1444): one that opens
     /// there and one pulled up to it.
     func testFullHeightSheetsReadWell() {
@@ -107,24 +117,6 @@ final class FeelUITests: XCTestCase {
         sleep(1)
         XCTAssertLessThan(title.frame.minY, half - 100, "the sources weren't pulled up")
         look(app, at: title, "sources")
-    }
-    /// The note about PostHog, which only somebody who joined before it sees. Once answered, it's gone.
-    func testTheNoteAboutPostHogReadsWell() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-PoopalzFakeAPI", "YES", "-PoopalzReset", "YES", "-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzTab", "feed", "-PoopalzUntold", "YES"]
-        app.launch()
-        let fine = app.buttons["feed.postHog.ok"]
-        XCTAssertTrue(fine.waitForExistence(timeout: patience), "no note")
-        waitUntilStill(fine)
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "note-posthog"
-        shot.lifetime = .keepAlways
-        add(shot)
-        let feel = OuroFeel(app)
-        feel.expect(feel.look())
-        fine.tap()
-        XCTAssertTrue(fine.waitForNonExistence(timeout: patience), "still there once answered")
     }
     /// The same before you're signed in, up to a sign-in that fails: an error is where a program's own words get out.
     func testFirstRunReadsWell() {
@@ -315,9 +307,8 @@ final class FeelUITests: XCTestCase {
             look(app, typing: "Nina", into: "profile.name", "your name")
         }
     }
-    func testEveryTargetIsBigEnough() { onEveryScreen { $0.expect($0.targetsBigEnough(poses: [.portrait])) } }
     /// The clock and battery stand out from the brown while a page scrolls (Ari's phone, 2026-12-24).
-    func testTheClockStaysReadable() { onEveryScreen(except: ["wheel"]) { $0.expect($0.clockStaysReadable()) } }
+    func testTheClockStaysReadable() { onEveryScreen(except: ["wheel"]) { $1.expect($1.clockStaysReadable()) } }
     /// Ari never wants a popup: nothing opens over the first screen, before signing up or with pals.
     func testNothingOpensUnasked() {
         for signedUp in [[], ["-PoopalzSkipOnboarding", "YES", "-PoopalzSeedPals", "YES", "-PoopalzSeedLog", "YES"]] {
@@ -391,7 +382,7 @@ final class FeelUITests: XCTestCase {
     ///
     /// Your poo in the wheel fidgets, as he's meant to, so here he holds a pose: this is about everything around him.
     func testNothingMovesAtRest() {
-        onEveryScreen(adding: ["-PoopalzLine", "0"]) { feel in
+        onEveryScreen(adding: ["-PoopalzLine", "0"]) { _, feel in
             var tries = 0
             while tries < 5, !feel.stillWhileIdle(for: 1, poses: [.portrait]).passed { tries += 1 }
             feel.expect(feel.stillWhileIdle(poses: [.portrait]))

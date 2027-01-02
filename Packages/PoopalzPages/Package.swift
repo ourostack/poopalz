@@ -18,10 +18,16 @@ let package = Package(
         .target(name: "PoopalzPages", dependencies: [
             .product(name: "PoopalzRules", package: "PoopalzCore"),
             .product(name: "AccountRules", package: "app-services"),
-        ]),
+        ], plugins: ["ListPages"]),
+        .executableTarget(name: "PageList"),
+        .plugin(name: "ListPages", capability: .buildTool(), dependencies: ["PageList"]),
         .target(name: "PagesDoorJava"),
         .target(name: "PagesDoor", dependencies: ["PoopalzPages", "PagesDoorJava"]),
-        .executableTarget(name: "PagesWeb", dependencies: ["PagesDoor"]),
-        .testTarget(name: "PoopalzPagesTests", dependencies: ["PoopalzPages", "PagesDoor"]),
+        // Here and not on the command line, which would also link PageList with them, for the machine that builds.
+        .executableTarget(name: "PagesWeb", dependencies: ["PagesDoor"], linkerSettings: [
+            .unsafeFlags(["-Xclang-linker", "-mexec-model=reactor", "-Xlinker", "--export-if-defined=__main_argc_argv", "-Xlinker", "-s"], .when(platforms: [.wasi])),
+        ]),
+        // Today's app reads what the pages save with PoopalzCore.
+        .testTarget(name: "PoopalzPagesTests", dependencies: ["PoopalzPages", "PagesDoor", .product(name: "PoopalzCore", package: "PoopalzCore", condition: .when(platforms: [.macOS]))]),
     ]
 )

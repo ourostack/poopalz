@@ -13,7 +13,7 @@ struct SettingsView: View {
                 PingsRow(id: "settings.pings")
                 if model.canChooseIdeasPings { PoopalzCard { IdeasPingsToggle() } }
                 PoopingAskRow()
-                switches
+                if model.isSignedIn || model.account != nil { switches }
                 VStack(spacing: 8) {
                     OuroButton("Sign out", systemImage: "rectangle.portrait.and.arrow.right", variant: .soft, shape: .pill, fullWidth: true) { asking = .signOut }
                         .accessibilityIdentifier("me.signOut")
@@ -33,7 +33,7 @@ struct SettingsView: View {
                 .font(.poopalz(.footnote, weight: .semibold))
                 .foregroundStyle(Palette.accent)
                 .padding(.top, 4)
-                .padding(.bottom, 24)
+                counting.padding(.bottom, 24)
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
@@ -48,10 +48,26 @@ struct SettingsView: View {
         Link(destination: Links.support) { Text("Get help").frame(minHeight: 44) }
     }
 
-    /// Where your things live, and what Poopalz counts.
-    private var switches: some View {
+    /// Apple asks for an easy way to stop our counts and crash reports, and this is it. Nothing else in the app points here.
+    private var counting: some View {
         @Bindable var telemetry = model.telemetry
         return PoopalzCard {
+            Toggle(isOn: $telemetry.isOn) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Send crash reports and daily totals").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
+                    Text("Like how many poos everyone logged. Never your name, or what yours were like.")
+                        .font(.poopalz(.footnote, weight: .regular))
+                        .foregroundStyle(Palette.muted)
+                }
+            }
+            .tint(Palette.teal)
+            .accessibilityIdentifier("me.telemetry")
+        }
+    }
+
+    /// Where your things live.
+    private var switches: some View {
+        PoopalzCard {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Your log, your business").font(.poopalz(.headline)).foregroundStyle(Palette.cocoa).accessibilityAddTraits(.isHeader)
                 if model.isSignedIn { LogBackupSection(asking: $asking) }
@@ -64,16 +80,6 @@ struct SettingsView: View {
                             .accessibilityIdentifier("me.forgetWhere")
                     }
                 }
-                Toggle(isOn: $telemetry.isOn) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Help fix Poopalz").font(.poopalz(.subheadline, weight: .semibold)).foregroundStyle(Palette.cocoa)
-                        Text("Sends us crash reports, and totals like how many poos were sent today. PostHog adds up some of them, but never the ones about poos. Never your name, or anything from your private log.")
-                            .font(.poopalz(.footnote, weight: .regular))
-                            .foregroundStyle(Palette.muted)
-                    }
-                }
-                .tint(Palette.teal)
-                .accessibilityIdentifier("me.telemetry")
             }
         }
     }

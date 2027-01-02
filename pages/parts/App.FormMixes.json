@@ -1,0 +1,9 @@
+{
+  "description": "The Gut Report's bars: how many were hard, middle and loose, one bar for each stretch of time, with what each colour means under them. A screen reader gets each bar in words.",
+  "props": {
+    "titles": { "description": "The small words over each bar, such as This week.", "required": true, "type": { "kind": "strings" } },
+    "mixes": { "description": "How many were hard, middle and loose in each, such as 0,1,4. Each has at least one.", "required": true, "type": { "kind": "strings" } },
+    "words": { "description": "What a screen reader says for each.", "required": true, "type": { "kind": "strings" } },
+    "forms": { "description": "What the three colours are called, in the same order.", "required": true, "type": { "kind": "strings" } }
+  }
+}

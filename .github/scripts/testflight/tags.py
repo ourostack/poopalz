@@ -1,39 +1,47 @@
 #!/usr/bin/env python3
-"""Adds to this checkout the testflight/<build> tags GitHub refused, so git shows every build that shipped.
+"""Which builds are on TestFlight, and from which commit: the one answer for every workflow that needs it.
 
 GitHub lets a workflow tag a commit behind main only while main's workflow files are the same as that commit's, and
 builds often come from such a commit (2026-12-23: build 31 had no tag, so it was about to go out again). So
-testflight.yml also leaves a "TestFlight" status naming the build on its commit, and this reads those back.
+testflight.yml also records each build as a deployment to "testflight-builds", and this reads both.
 
-    tags.py <owner/repo>    needs main's history: actions/checkout with fetch-depth: 0
+    tags.py <owner/repo>                  adds to this checkout every testflight/<build> tag it lacks
+    tags.py <owner/repo> newest           adds only the newest build's, and prints its name. A shallow checkout will do
+    tags.py <owner/repo> testflight/87    the same for that build
 """
-import json, re, subprocess, sys
-
-QUERY = """query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ref(qualifiedName: "refs/heads/main") {
-  target { ... on Commit { history(first: 100) { nodes { oid status { context(name: "TestFlight") { state description } } } } } } } } }"""
+import re, subprocess, sys
 
 
-def missing(commits, tags):
-    """{tag: sha} for each build a commit's status names that has no tag. commits: GraphQL's nodes."""
-    found = {}
-    for c in commits:
-        status = (c["status"] or {}).get("context") or {}
-        # testflight.yml's own words.
-        build = re.fullmatch(r"Build (\d+) is on TestFlight", status.get("description") or "")
-        if status.get("state") == "SUCCESS" and build and f"testflight/{build[1]}" not in tags: found[f"testflight/{build[1]}"] = c["oid"]
-    return found
+def run(*args): return subprocess.run(args, check=True, stdout=subprocess.PIPE, text=True).stdout
 
 
-def run(*args): return subprocess.run(args, check=True, capture_output=True, text=True).stdout
+def shipped(repo):
+    """{tag: sha} of every build."""
+    lines = run("gh", "api", "--paginate", f"repos/{repo}/deployments?environment=testflight-builds&per_page=100", "--jq", '.[] | "\\(.sha) \\(.description)"')
+    lines += run("git", "ls-remote", "--tags", "origin", "testflight/*").replace("refs/tags/", "")
+    return {tag: sha for sha, tag in re.findall(r"^(\w{40})\s(testflight/\d+)$", lines, re.M)}
+
+
+def add(builds):
+    # Fetching with a depth would cut a full checkout's history short.
+    depth = ["--depth", "1"] if run("git", "rev-parse", "--is-shallow-repository").strip() == "true" else []
+    for tag, sha in builds.items():
+        run("git", "fetch", "-q", "--no-tags", *depth, "origin", sha)
+        run("git", "tag", "-f", tag, sha)
 
 
 def main():
-    owner, name = sys.argv[1].split("/")
-    answer = json.loads(run("gh", "api", "graphql", "-f", "query=" + QUERY, "-F", "owner=" + owner, "-F", "name=" + name))
-    commits = answer["data"]["repository"]["ref"]["target"]["history"]["nodes"]
-    for tag, sha in missing(commits, set(run("git", "tag", "--list", "testflight/*").split())).items():
-        run("git", "tag", tag, sha)
-        print(f"{tag} is on {sha[:7]}, by its TestFlight status: GitHub has no such tag.")
+    repo, *wanted = sys.argv[1:]
+    builds = shipped(repo)
+    if wanted:
+        tag = max(builds, key=lambda t: int(t.split("/")[1])) if wanted == ["newest"] else wanted[0]
+        if tag not in builds: sys.exit(f"{tag} isn't a build on TestFlight.")
+        add({tag: builds[tag]})
+        return print(tag)
+    here = run("git", "tag", "--list", "testflight/*").split()
+    refused = {tag: sha for tag, sha in builds.items() if tag not in here}
+    add(refused)
+    for tag, sha in refused.items(): print(f"{tag} is on {sha[:7]}, by its deployment: GitHub has no such tag.")
 
 
 if __name__ == "__main__": main()

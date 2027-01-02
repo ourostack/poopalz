@@ -40,6 +40,25 @@ public enum PooType: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
+    /// The colour it has on the wheel, from Ari's 2019 file. Three he hadn't drawn yet are mixed from them.
+    public var hex: UInt32 {
+        switch self {
+        case .gassy: 0x889F2A
+        case .baby: 0x3C7AC1
+        case .brick: 0x96303C
+        case .perfect: 0x4EAC63
+        case .watery: 0x4E95B7
+        case .coffee: 0x51554D
+        case .beer: 0x9C9B00
+        case .stanky: 0x629D1C
+        case .giant: 0x6B8166
+        case .splash: 0x2F629C
+        case .spicy: 0xAA1427
+        case .explosive: 0xF89836
+        case .goodOl, .pizza, .warning: 0x61AFAE
+        }
+    }
+
     /// A friendly name for VoiceOver and captions, such as "Good ol'".
     public var name: String {
         switch self {

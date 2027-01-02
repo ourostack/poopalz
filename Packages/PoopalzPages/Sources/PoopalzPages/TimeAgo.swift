@@ -11,8 +11,8 @@ func minutesGone(since date: Date, now: Date) -> Double {
 
 /// The iPhone app's words for how long ago, in English. There they come from Apple's Date.AnchoredRelativeFormatStyle,
 /// which Android and the web don't have, so this follows its rules: hours go to the nearest, and from a day on it's the
-/// calendar's days, weeks, months and years that count.
-func timeAgo(_ date: Date, now: Date, calendar: Calendar) -> String {
+/// calendar's days, weeks, months and years that count. In `isBrief` it's such as "6m ago", for where there's little room.
+func timeAgo(_ date: Date, now: Date, calendar: Calendar, isBrief: Bool = false) -> String {
     let minutes = minutesGone(since: date, now: now)
     if minutes < 1 { return "just now" }
     let now = date.addingTimeInterval(minutes * 60)
@@ -29,14 +29,17 @@ func timeAgo(_ date: Date, now: Date, calendar: Calendar) -> String {
             gone = largest(from: date, to: whole.end.addingTimeInterval(-1), calendar)
         }
     }
-    let name = names[gone.unit] ?? "minute"
     if gone.count == 1, gone.unit == .day { return "yesterday" }
-    if gone.count == 1, gone.unit != .hour, gone.unit != .minute { return "last \(name)" }
+    let (name, short, last) = names[gone.unit] ?? ("minute", "m", "")
+    if gone.count == 1, gone.unit != .hour, gone.unit != .minute { return "last \(isBrief ? last : name)" }
+    if isBrief { return "\(gone.count)\(short) ago" }
     return "\(gone.count) \(name)\(gone.count == 1 ? "" : "s") ago"
 }
 
-private let names: [Calendar.Component: String] = [
-    .year: "year", .month: "month", .weekOfMonth: "week", .day: "day", .hour: "hour", .minute: "minute",
+/// Each unit, then how it's cut short after a number and after "last".
+private let names: [Calendar.Component: (String, String, String)] = [
+    .year: ("year", "y", "yr."), .month: ("month", "mo", "mo."), .weekOfMonth: ("week", "w", "wk."), .day: ("day", "d", ""),
+    .hour: ("hour", "h", ""), .minute: ("minute", "m", ""),
 ]
 
 /// The biggest unit with at least one gone by, counted back from now as Apple's does.

@@ -39,8 +39,7 @@ public protocol PoopalzService: LockedLogService {
     /// Throws `handle_taken` or `invalid_handle` when the handle can't be used; the proof is still good then.
     /// `findable` is whether pals can find them by what they signed up with, as they left the switch.
     func createAccount(name: String, handle: String, proof: String, findable: Bool) async throws -> Account
-    /// `told`: whoever is here has been told that PostHog gets the day's totals.
-    func count(_ event: ProductEvent, build: String, told: Bool) async throws
+    func count(_ event: ProductEvent, build: String) async throws
     /// Sends one crash or hang report and gives the HTTP status, or nil when offline.
     func sendDiagnostic(_ report: Data) async -> Int?
     /// Is a handle free? Needs no account.
@@ -216,7 +215,7 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct SignInBody: Encodable { var apple: AppleBody?; var code: String?; var link: String?; var verifier: String? }
     private struct SignInAnswer: Decodable { var token: String?; var me: Account?; var proof: String?; var foundBy: [String]? }
     private struct CodeBody: Encodable { var to: String; var challenge: String }
-    private struct EventBody: Encodable { var name: ProductEvent; var build: String; var told: Bool? }
+    private struct EventBody: Encodable { var name: ProductEvent; var build: String }
     private struct ProfileBody: Encodable { var name: String; var handle: String?; var proof: String?; var findable: Bool? }
     private struct BlockBody: Encodable { var id: String?; var loo: String?; var seat: Int?; var report: Bool; var drop: String?; var picture: String? }
     private struct PictureAnswer: Decodable { var id: String }
@@ -281,8 +280,8 @@ public struct HTTPPoopalzService: PoopalzService {
         tokens.setToken(nil)
     }
 
-    public func count(_ event: ProductEvent, build: String, told: Bool) async throws {
-        _ = try await raw("POST", "/v1/events", body: EventBody(name: event, build: build, told: told ? true : nil), authorized: false)
+    public func count(_ event: ProductEvent, build: String) async throws {
+        _ = try await raw("POST", "/v1/events", body: EventBody(name: event, build: build), authorized: false)
     }
 
     public func sendDiagnostic(_ report: Data) async -> Int? {

@@ -6,13 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The release, such as testflight/87. Empty for the newest that has a tag.
+        description: The release, such as testflight/87. Empty for the newest.
         default: ""
   pull_request:
     paths: ["scripts/saved-sets/**", .github/workflows/saved-sets.yml]
 
 permissions:
   contents: read
+  deployments: read
 
 concurrency:
   group: saved-sets-${{ github.event.pull_request.number || github.run_id }}
@@ -21,17 +22,16 @@ concurrency:
 jobs:
   make:
     name: Save what the released app keeps
-    runs-on: macos-26
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
       - name: Put the set-maker into the release's own tests
-        env: { TAG: "${{ inputs.tag }}" }
+        env: { TAG: "${{ inputs.tag }}", GH_TOKEN: "${{ github.token }}" }
         run: |
           set -euo pipefail
-          tag="${TAG:-$(git ls-remote --tags origin 'testflight/*' | sed -nE 's,.*refs/tags/(testflight/[0-9]+)$,\1,p' | sort -t/ -k2n | tail -1)}"
-          git fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+          tag=$(python3 -I .github/scripts/testflight/tags.py "$GITHUB_REPOSITORY" "${TAG:-newest}")
           git worktree add -q build/released "$tag"
           cp scripts/saved-sets/MakeSavedSets.swift build/released/PoopalzTests/
           echo "BUILD=${tag#testflight/}" >> "$GITHUB_ENV"

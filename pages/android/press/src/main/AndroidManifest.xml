@@ -1,1 +1,14 @@
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- CrashTest is the server that crash reports go to. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application>
+        <!-- No app on the test phone takes a spreadsheet, so its share sheet would be empty. -->
+        <activity android:name=".SpreadsheetActivity" android:label="Test sheets" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/csv" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

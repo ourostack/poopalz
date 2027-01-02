@@ -1,0 +1,39 @@
+name: Shared pages on an iPhone Duo
+
+# Folds an iPhone Duo shut and open with the shared pages on it (pages/iphone/Duo). Only the xcode-27 runners have a Duo, and they
+# are few, so a pull request runs it only when it changes what these tests are about. It isn't a required check. The pictures are in
+# the run's artifact, duo-tour-Pages.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/pages-duo.yml
+      - pages/iphone/Duo/**
+      - pages/iphone/project.yml
+      - pages/iphone/Sources/Wheel*.swift
+      - pages/iphone/Tests/Fresh.swift
+      - Packages/PoopalzPages/Sources/PoopalzPages/Wheel.swift
+      - Packages/PoopalzPages/Sources/PoopalzPages/PalNews.swift
+      - Packages/PoopalzPages/Sources/PoopalzPages/Toilet.swift
+      - Packages/PoopalzPages/Sources/PoopalzPages/Frame.swift
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-duo-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  duo:
+    name: Shared pages
+    uses: ourostack/ouro-ui-apple/.github/workflows/duo-tour.yml@main
+    with:
+      name: Pages
+      project: pages/iphone/Pages.xcodeproj
+      scheme: Duo
+      only-testing: DuoTests/CoverTests
+      prepare: |
+        pages/look.sh iphone
+        node pages/lists.mjs iphone
+        (cd pages/iphone && xcodegen generate)

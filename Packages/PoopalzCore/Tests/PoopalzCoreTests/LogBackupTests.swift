@@ -35,7 +35,7 @@ struct Vectors: Decodable {
         #expect(throws: LogSeal.TooNew.self) { try LogSeal.open("Aw" + example.blob.dropFirst(2), key: key, accountID: example.accountId) }
     }
 
-    @Test(arguments: Vectors.shared.locked.indices) func opensWhatAndroidAndTheWebLocked(_ index: Int) throws {
+    @Test(arguments: Vectors.shared.locked.indices) func opensWhatEachPlatformLocked(_ index: Int) throws {
         let (made, example) = (Vectors.shared.locked[index], Vectors.shared.seal)
         let key = SymmetricKey(data: try #require(Data(base64URL: example.key)))
         #expect(try LogSeal.open(made.log, key: key, accountID: example.accountId) == LogSeal.open(example.blob, key: key, accountID: example.accountId), "\(made.by)")
@@ -216,9 +216,12 @@ struct Vectors: Decodable {
         #expect(await api.heldBackupCount == 1)
         await api.holdNoMoreBackups()
         try await new.startOver(losing: lost.version)
-        await new.sync()
+        // It waits for the sync that's held, so waiting for it here would hold both.
+        let again = Task { await new.sync() }
+        await Task.yield()
         await api.letBackupsGo()
         await syncing.value
+        await again.value
         #expect(new.backup.status == .saved)
         let saved = await api.lockedLog?.keyId
         #expect(saved != nil && saved != lost.keyId)
@@ -666,6 +669,21 @@ struct Vectors: Decodable {
         two.backup.turnOn(accountID: account)
         await two.sync()
         #expect(two.backup.status == .saved)
+    }
+
+    /// This phone has never synced, so the Stop is the first it hears of the backup.
+    @Test func aStopWhoseAnswerGotLostStaysOff() async throws {
+        let (api, keys) = (FakePoopalzService(account: Account(id: "acct-1", name: "Ari", handle: "ari_g", inviteCode: "x")), MemoryLogKeyStore())
+        let (one, two) = (Phone(api, keys), Phone(api, keys))
+        one.drop()
+        await one.sync()
+        two.drop()
+        await api.loseNextDeletesAnswer()
+        await #expect(throws: (any Error).self) { try await two.backup.turnOff(accountID: account) }
+        #expect(await api.lockedLog == nil)
+        await two.sync()
+        #expect(two.backup.status == .off)
+        #expect(await api.lockedLog == nil)
     }
 
     @Test func aHeldAnswerIsLetGoByItself() async throws {

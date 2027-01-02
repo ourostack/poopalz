@@ -18,13 +18,13 @@ packages:
   # Ouro HX for Apple (tokens, theme, motion, haptics, components) and Ouro Feel for the UI tests.
   OuroUIApple:
     url: https://github.com/ourostack/ouro-ui-apple
-    revision: 7f17169403632bf6c2b51bb4c509c355a5da4f62
+    exactVersion: 1.30.1
   PoopalzCore:
     path: Packages/PoopalzCore
   # Sign-in, crash reports and showing the API it's the real app. The API can be on a newer version (api/package.json) when only the server half changed.
   AppServices:
     url: https://github.com/ourostack/app-services
-    exactVersion: 0.4.0
+    exactVersion: 0.7.0
 targets:
   Poopalz:
     type: application
@@ -63,7 +63,7 @@ targets:
     sources:
       - PoopalzWidgets
       - Poopalz/App/QuickDrop.swift
-      - Poopalz/Design/Palette.swift
+      - Poopalz/Borrowed/Palette.swift
       - Poopalz/Resources/Assets.xcassets
     dependencies:
       - package: PoopalzCore
@@ -87,6 +87,9 @@ targets:
       # Ouro Feel reads the shapes the app draws.
       - package: OuroUIApple
         product: OuroFeelCore
+      # What keeps things on the phone for the shared pages. The tests open today's saved files with it.
+      - package: OuroUIApple
+        product: OuroApp
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.app.tests

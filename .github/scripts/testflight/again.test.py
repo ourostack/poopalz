@@ -79,9 +79,11 @@ FEEL = "Ouro Feel / Poopalz on iPhone 17"
 def holds(jobs, newer=(untested.PHONES, untested.TOUR)): return again.holds_up(jobs, lambda half: half in newer)
 def waits(**ends): return run_of(**ends) + [job(FEEL, None, "queued")]
 check("a run that failed and only waits for Macs stops for a newer one", True, holds(waits(site="failure", app="failure")))
+# af11a191 on 1 January 2027: PoopalzCore failed at 06:02 UTC, and the app tests kept the next run waiting until 07:36.
+check("so does one whose app tests are still at work", True, holds([job("PoopalzCore", "failure"), job(pick.PHONE, None, "in_progress"), job("Duo tour", "skipped")]))
 check("one that hasn't failed doesn't", False, holds(waits()))
 check("nor one whose tour failed: its app tests can still count", False, holds(waits(tour="failure")))
-check("nor one with a Mac at work", False, holds(waits(site="failure") + [job("PoopalzCore", None, "in_progress")]))
+check("nor one whose tour has its Mac", False, holds(waits(site="failure") + [job("Duo tour / Duo tour / x", None, "in_progress")]))
 check("nor one that has finished", False, holds(run_of(site="failure")))
 check("nor when the newer commit leaves the phones to it", False, holds(waits(site="failure"), [untested.TOUR]))
 half_done = [job(pick.PHONE, None, "queued"), job("Sites", "failure"), job("Duo tour / Duo tour / Poopalz on an iPhone Duo", None, "queued")]
@@ -110,6 +112,8 @@ def ask(tested, half=untested.PHONES, **changed): return untested.needed(ran(*te
 check("a site change on a tested app takes no Mac", "no", ask(["a"], a=["sites/com/index.html", ".github/ouro-hx-installed.json"]))
 check("nor when the app failed: running it again is again.py's to say", "no", ask(["a!"], a=["README.md"]))
 check("after a failure, a change that could be its fix does", "yes", ask(["a!"], a=["sites/com/index.html"]))
+check("and so does one to the list a test reads, though it's a .md", "yes", ask(["a!"], a=["pages/on-the-phone.md"]))
+check("which can't fix the tour", "no", ask(["a!"], untested.TOUR, a=["pages/on-the-phone.md"]))
 check("and so does one to the tour's own scripts, for the tour", "yes", ask(["a!"], untested.TOUR, a=[".github/scripts/duo/pose.sh"]))
 check("which a site can't fix", "no", ask(["a!"], untested.TOUR, a=["sites/com/index.html", "distribution/x.json"]))
 check("nor can the pages the iPhone app doesn't draw yet", "no", ask(["a!"], untested.TOUR, a=["pages/look.sh", "Packages/PoopalzPages/Package.swift"]))
@@ -132,7 +136,8 @@ for path in ("api/src/index.ts", "scripts/walk-api.mjs", ".github/workflows/two-
 for what, path in {"the app": "Poopalz/A.swift", "a test": "PoopalzTwoPhones/T.swift", "a folder nobody listed": "New/a", "the workflow they run in": ".github/workflows/ci.yml",
                    "an action they use": ".github/actions/select-xcode/select.sh",
                    "the log vectors PoopalzCore's tests read": "api/test/log-vectors.json",
-                   "what a released app kept on a phone": "pages/saved/86/long-log/there.json"}.items():
+                   "what a released app kept on a phone": "pages/saved/86/long-log/there.json",
+                   "the list of what the app keeps": "pages/on-the-phone.md"}.items():
     check(f"one that changes {what} gets both", ("yes", "yes"), pr("README.md", path))
 check("one whose change can't be read gets both", ("yes", "yes"), pr())
 
