@@ -44,8 +44,8 @@ struct YourLog {
 
     /// More poos than any log has, as a page has nothing to do between two pieces.
     private static let all = 100_000_000
-    private static let main = "gut-log.json", looseFile = "loose-gut-log.json"
-    private static let ownerKey = "poopalz.logOwner", lastHereKey = "poopalz.lastHere", looseOwnerKey = "poopalz.looseOwner"
+    static let main = "gut-log.json", ownerKey = "poopalz.logOwner"
+    private static let looseFile = "loose-gut-log.json", lastHereKey = "poopalz.lastHere", looseOwnerKey = "poopalz.looseOwner"
 
     private var who = YouAndPals.Who.nobody
     /// The last job has its own number, so a late answer to an older one, maybe about somebody else, changes nothing.
@@ -157,7 +157,8 @@ struct YourLog {
 
     // MARK: Whose each file is
 
-    private var shelf: String { "gut-log-\(who.id ?? "").json" }
+    static func shelf(of id: String) -> String { "gut-log-\(id).json" }
+    private var shelf: String { Self.shelf(of: who.id ?? "") }
 
     /// What nobody in particular logged goes to whoever signs in next. That is said before anything moves, so if the app closes
     /// halfway the rest still goes to them.
@@ -231,7 +232,7 @@ struct YourLog {
 
     // MARK: Asking the phone
 
-    private static func read(_ file: Data) -> GutLog? {
+    static func read(_ file: Data) -> GutLog? {
         var reader = LogReader(Array(file))
         while !reader.step(all) {}
         return try? reader.get()

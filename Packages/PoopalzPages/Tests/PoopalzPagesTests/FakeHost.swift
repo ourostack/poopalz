@@ -90,6 +90,9 @@ struct FakeHost {
         for asked in jobs {
             let input = try #require(asked["input"] as? [String: Any]), id = try #require(asked["id"] as? String), kind = try #require(asked["kind"] as? String)
             if let url = input["url"] as? String { requests.append("\(input["method"] as? String ?? "GET") \(url.replacingOccurrences(of: "https://api.poopalz.com", with: ""))") }
+            // Answering this one may bring others, but the first that waits for the test stays the one.
+            let first = job
+            defer { job = first ?? job }
             if phoneAnswers, let said = try keeps(kind, input, reply.bytes) {
                 try tell(["type": "answer", "id": id, "result": said.result], bytes: said.bytes)
             } else if phoneAnswers, let said = phoneSays(kind, input) {
