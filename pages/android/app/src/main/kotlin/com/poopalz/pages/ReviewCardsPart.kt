@@ -42,9 +42,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -97,6 +99,10 @@ internal fun OuroScreenPart.ReviewCardsPart() {
     val pager = rememberPagerState { count }
     val quick = with(LocalDensity.current) { 400.dp.toPx() }
     val swipes = remember(pager, quick) { OneCardASwipe(pager, quick) }
+    // A screen reader can turn the cards too, and stop a slide as it does.
+    LaunchedEffect(swipes) {
+        snapshotFlow { pager.isScrollInProgress || pager.currentPageOffsetFraction != 0f }.collect { moving -> if (!moving) swipes.next = null }
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val colors = Ouro.look.colors
@@ -200,9 +206,12 @@ private class OneCardASwipe(private val pager: PagerState, private val quick: Fl
         // As the pager's own does, it slides even where animations are off: that is the finger's push running out.
         withContext(AtItsOwnSpeed) {
             AnimationState(0f, initialVelocity).animateTo(way, spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 1f)) {
-                scrollBy(value - gone)
-                gone = value
+                // A hard swipe's spring goes past the card and back, and at either end only the way back would move it.
+                val now = value.coerceIn(minOf(0f, way), maxOf(0f, way))
+                scrollBy(now - gone)
+                gone = now
                 onRemainingDistanceUpdated(way - gone)
+                if (gone == way) cancelAnimation()
             }
         }
         next = null

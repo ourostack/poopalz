@@ -59,6 +59,14 @@ public class YourReviewTest {
         throw new AssertionError(title + " never stopped in the middle");
     }
 
+    /** There's no card to turn to, so the one that's there stays, in the middle. */
+    private void pastTheEnd(int y, boolean on, String title) throws Exception {
+        flick(y, on);
+        phone.waitForIdle();
+        Thread.sleep(700);
+        settle(title);
+    }
+
     private void picture(String name) throws Exception {
         phone.waitForIdle();
         Thread.sleep(700);
@@ -102,8 +110,12 @@ public class YourReviewTest {
         int y = phone.findObject(By.desc("Your 2026, in cards")).getVisibleCenter().y;
         for (int card = 0; card < 4; card++) flick(y, true);
         settle("3 places");
+        pastTheEnd(y, true, "3 places");
         for (int card = 0; card < 2; card++) flick(y, false);
         settle("8:00\u00a0AM");
+        for (int card = 0; card < 2; card++) flick(y, false);
+        settle("42 poos");
+        pastTheEnd(y, false, "42 poos");
         App.clear(phone);
     }
 }
