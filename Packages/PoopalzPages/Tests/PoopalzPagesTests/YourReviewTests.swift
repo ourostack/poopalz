@@ -100,6 +100,25 @@ import Testing
         #expect(props(page, "review-unread") != nil && props(page, "review-cards") == nil)
     }
 
+    /// For our totals, which never say whose it was.
+    @Test func seeingItIsCountedOnceEachTimeItOpens() throws {
+        var phone = FakePhone("sam", try log((1...5).map { "2026-12-0\($0)T08:00:00Z" })), page = YourReview(given: .nothing, now: now)
+        let clock = asPhone(&phone, page.hear(Event(id: "review", name: "shown"), now: now), &page)
+        #expect(page.takeCounts().isEmpty, "nothing is on the page yet")
+        answer(&page, clock)
+        #expect(page.takeCounts() == [.sawReview])
+        answer(&page, asPhone(&phone, page.hear(Event(id: "review", name: "shown"), now: now), &page))
+        #expect(title(page) == "Your 2026" && page.takeCounts().isEmpty, "the app only came back to the front")
+    }
+
+    @Test func withNoReviewOfTheirOwnNothingIsCounted() throws {
+        for (who, times) in [("sam", ["2026-12-10T08:00:00Z"]), (nil, [])] as [(String?, [String])] {
+            var phone = FakePhone(who, try log(times)), page = YourReview(given: .nothing, now: now)
+            if let clock = asPhone(&phone, page.hear(Event(id: "review", name: "shown"), now: now), &page) { answer(&page, clock) }
+            #expect(page.takeCounts().isEmpty)
+        }
+    }
+
     private func log(_ times: [String]) throws -> GutLog {
         GutLog(entries: try times.map { GutLogEntry(type: .goodOl, at: try #require(ISO8601DateFormatter().date(from: $0))) })
     }
