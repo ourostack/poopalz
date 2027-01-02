@@ -266,6 +266,38 @@ import Testing
         #expect(try phone.waiting(mine).isEmpty && phone.handed.last?["items"] == .list([]) && phone.sent.isEmpty)
     }
 
+    // MARK: Deleted from your log
+
+    /// This page has its own copy of what waits.
+    @Test func aPooDeletedFromYourLogIsNeverSent() throws {
+        let poo = GutLogEntry(type: .gassy, at: Date(timeIntervalSince1970: 1_799_999_000)), log = "gut-log.json"
+        func waits(_ entry: UUID) -> OutboxDrop { OutboxDrop(type: .gassy, audience: .all, at: poo.at, logEntry: entry) }
+        let gone = waits(poo.id), other = waits(UUID())
+        var phone = try Phone(start: false)
+        phone.hasSignal = false
+        phone.files[log] = try JSONEncoder.poopalz.encode(GutLog(entries: [poo]))
+        phone.files[mine] = try JSONEncoder.poopalz.encode(Outbox(items: [gone, other]))
+        for key in ["poopalz.logOwner", "poopalz.lastHere"] { phone.settings[key] = "riley" }
+        try phone.start()
+        for id in ["frame-me", "me-log", "log-\(poo.id.uuidString)", "how-delete", "how-delete-yes"] { try phone.press(id) }
+        try #require(phone.say == "Deleted from your log.")
+        phone.hasSignal = true
+        phone.answers = [Phone.took(1)]
+        phone.now += 60_000
+        try phone.tell(["type": "device", "change": "network", "value": "online"])
+        #expect(phone.sent.map { $0["clientId"] } == [.text(other.id)] && phone.deleted == [gone.id])
+        #expect(try phone.waiting(mine).isEmpty)
+    }
+
+    @Test func norIsOneThatWasStillBeingReadFromTheFile() throws {
+        let gone = OutboxDrop(type: .gassy, audience: .all, at: Date(timeIntervalSince1970: 1_799_999_000), logEntry: UUID())
+        var phone = try Phone(start: false)
+        phone.files[mine] = try JSONEncoder.poopalz.encode(Outbox(items: [gone]))
+        phone.beforeRead = { try $0.tell(["type": "event", "event": "news", "id": "how", "value": ["deleted": [gone.id]]]) }
+        try phone.start()
+        #expect(phone.beforeRead == nil && phone.sent.isEmpty)
+    }
+
     // MARK: Today's app
 
     #if canImport(PoopalzCore)
@@ -302,6 +334,9 @@ private struct Phone {
     /// The server takes its time over a poo, until `end`. A silent phone answers nothing until `catchUp`.
     var isSlow = false, isSilent = false
     var answers: [Answer] = []
+    /// Comes once, while what waits is being read.
+    var beforeRead: ((inout Phone) throws -> Void)?
+    private(set) var deleted: [String] = []
     private(set) var sent: [[String: Value]] = [], handed: [Value] = [], savedAtSend: [[String]] = []
     private(set) var say: String?, wakeAt: Int?, errandsDone: [String] = [], words: [String] = []
     private var brain = Brain(), slow: String?, unanswered: [(job: [String: Any], bytes: [Data])] = []
@@ -380,6 +415,12 @@ private struct Phone {
         var result: [String: Any] = ["ok": true, "value": NSNull()], bytes: [Data] = []
         switch kind {
         case _ where locked.contains(name): result = ["ok": false, "error": "locked"]
+        case "file-read" where name == "outbox-riley.json" && beforeRead != nil:
+            let now = beforeRead
+            beforeRead = nil
+            let file = files[name]
+            try now?(&self)
+            if let file { (result["value"], bytes) = (0, [file]) }
         case "file-read": if let file = files[name] { (result["value"], bytes) = (0, [file]) } else { result = ["ok": false, "error": "missing"] }
         case "file-write": files[name] = given[try #require(input["bytes"] as? Int)]
         case "file-delete": files[name] = nil
@@ -389,6 +430,9 @@ private struct Phone {
         case "key-read": if let token { (result["value"], bytes) = (0, [Data(token.utf8)]) } else { result = ["ok": false, "error": "missing"] }
         case "key-delete": token = nil
         case "App.SendAsleep" where iOSSends: handed.append(try JSONDecoder().decode(Value.self, from: JSONSerialization.data(withJSONObject: input)))
+        case "request" where input["method"] as? String == "DELETE":
+            if hasSignal { deleted.append((input["url"] as? String ?? "").replacing("https://api.poopalz.com/v1/drops/", with: "")) }
+            (result, bytes) = (Self.result(hasSignal ? (200, "{}") : nil), [Data("{}".utf8)])
         case "request":
             let isPals = (input["url"] as? String)?.hasSuffix("/v1/pals") == true, isFeed = (input["url"] as? String)?.contains("/v1/feed?") == true, isWhether = (input["url"] as? String)?.contains("/v1/accounts/") == true
             if !isPals, !isFeed, !isWhether, hasSignal {

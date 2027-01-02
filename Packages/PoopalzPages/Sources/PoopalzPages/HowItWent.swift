@@ -453,14 +453,14 @@ struct HowItWent: Page {
         ].compactMap(\.self).joined(separator: " ")
     }
 
-    /// The question is on the page until every kit draws
-    /// `Screen.ConfirmDialog`.
+    /// The question is on the page until every kit draws `Screen.ConfirmDialog`.
     private var delete: Node {
         guard isDeleting else { return button("how-delete", "Delete this poo", ["tone": "destructive", "variant": "plain", "size": "sm"]) }
         return Node("Card", "how-deleting", [:], [
             Node("Heading", "how-deleting-title", ["text": "Delete this poo?", "level": 3]),
             Node("Text", "how-deleting-words", ["text": .text(whatGoes)]),
-        ] + (isStuck ? [Node("Alert", "how-not-deleted", ["title": "Not deleted", "text": .text(Self.notDeleted), "tone": "warning"])] : []) + [            button("how-delete-yes", "Delete poo", ["tone": "destructive"]),
+        ] + (isStuck ? [Node("Alert", "how-not-deleted", ["title": "Not deleted", "text": .text(Self.notDeleted), "tone": "warning"])] : []) + [
+            button("how-delete-yes", "Delete poo", ["tone": "destructive"]),
             button("how-delete-no", "Keep it", ["variant": "outline"]),
         ])
     }

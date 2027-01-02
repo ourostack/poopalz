@@ -178,13 +178,14 @@ import Testing
     }
 
     /// The app on a phone with Sam signed in, and our server, which only answers when the test says so.
-    private struct App {
+    struct App {
         var phone: FakePhone
-        /// What the server was asked, and the last one it hasn't answered.
-        private(set) var asked: [String] = []
+        /// What the server was asked, and what was said.
+        private(set) var asked: [String] = [], said: [String] = []
         /// The phone's own back comes before the log's next save is answered.
         var backDuringSave = false
-        private var waiting: String?
+        /// The one of each method it hasn't answered.
+        private var waiting: [String: String] = [:]
         private var brain = Brain { name, given, now in
             name == "frame" ? Frame(given: given, now: now) { _, _, _ in Home() } : Pages.open(name, given: given, now: now)
         }
@@ -206,9 +207,8 @@ import Testing
 
         mutating func again() throws { try tell(["type": "device", "change": "network", "value": "online"]) }
 
-        mutating func answer(_ said: String) throws {
-            let id = try #require(waiting)
-            waiting = nil
+        mutating func answer(_ said: String, to method: String = "PATCH") throws {
+            let asked = waiting.removeValue(forKey: method), id = try #require(asked)
             let result: [String: Any] = Int(said).map { ["ok": true, "value": ["status": $0, "headers": [String: String](), "body": 0] as [String: Any]] } ?? ["ok": false, "error": said]
             try tell(["type": "answer", "id": id, "result": result], [Data("{}".utf8)])
         }
@@ -216,12 +216,19 @@ import Testing
         private mutating func tell(_ message: [String: Any], _ bytes: [Data] = []) throws {
             let json = try JSONSerialization.data(withJSONObject: message.merging(["v": 2, "now": 1_800_000_000_000]) { $1 })
             let reply = try brain.reply(to: Packet(json: json, bytes: bytes))
-            for job in try JSONDecoder().decode(Reply.self, from: reply.json).jobs ?? [] {
-                if job.kind == "request", job.input["method"] == "PATCH" {
-                    let body = try JSONDecoder().decode([String: String].self, from: reply.bytes[Int(try #require(job.input["body"]?.number))])
-                    #expect(waiting == nil, "one at a time")
-                    asked.append("\(job.input["url"]?.text?.replacing("https://api.poopalz.com", with: "") ?? "") \(body["at"]?.dropFirst(11).prefix(5) ?? "")")
-                    waiting = job.id
+            let read = try JSONDecoder().decode(Reply.self, from: reply.json)
+            if let say = read.say { said.append(say) }
+            for job in read.jobs ?? [] {
+                let path = job.input["url"]?.text?.replacing("https://api.poopalz.com", with: "") ?? ""
+                if path.hasPrefix("/v1/drops/"), let method = job.input["method"]?.text, ["PATCH", "DELETE"].contains(method) {
+                    #expect(waiting[method] == nil, "one at a time")
+                    if method == "PATCH" {
+                        let body = try JSONDecoder().decode([String: String].self, from: reply.bytes[Int(try #require(job.input["body"]?.number))])
+                        asked.append("\(path) \(body["at"]?.dropFirst(11).prefix(5) ?? "")")
+                    } else {
+                        asked.append("DELETE \(path)")
+                    }
+                    waiting[method] = job.id
                     continue
                 }
                 if backDuringSave, job.kind == "file-write" {
@@ -241,7 +248,7 @@ import Testing
 
         private struct Reply: Decodable {
             struct Asked: Decodable { var id: String, kind: String, input: [String: Value] }
-            var jobs: [Asked]?
+            var jobs: [Asked]?, say: String?
         }
     }
 }

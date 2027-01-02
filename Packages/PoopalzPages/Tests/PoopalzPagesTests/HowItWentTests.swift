@@ -100,7 +100,7 @@ import Testing
         var phone = FakePhone("sam", GutLog(entries: [mine, other])), page = open(mine)
         #expect(part("how-shapes", page) == nil && part("how-done", page) != nil, "it shows none before the phone has said")
         serve(page.hear(Event(id: "", name: "shown"), now: now), &page, &phone)
-        #expect(part("how-delete", page) == nil && part("how-bowl", page) == nil, "neither can reach a pal yet")
+        #expect(part("how-bowl", page) == nil, "it can't reach a pal yet")
         for (id, name, value) in [("how-shapes", "pick", Value.fields(["option": "4"])), ("how-notice-bloating", "press", .nothing), ("how-food-\(Food.asked[0].rawValue)", "press", .nothing)] {
             serve(page.hear(Event(id: id, name: name, value: value), now: now), &page, &phone)
         }
@@ -201,6 +201,42 @@ import Testing
         for _ in 0..<2 { serve(page.hear(Event(id: "how-hour-on", name: "press"), now: now), &page, &phone) }
         #expect(phone.log()?.entries.first?.at == now && part("how-hour-on", page)?.props["disabled"] == .flag(true))
         #expect(part("how-when", made()) == nil)
+    }
+
+    /// Otherwise its pals would keep a poo that your log no longer has.
+    @Test(arguments: ["outbox-sam.json", "poopalz.toDelete.sam"]) func nothingIsDeletedWhileThePhoneCantNoteThatPalsLoseItToo(name: String) {
+        let mine = real()
+        var phone = FakePhone("sam", GutLog(entries: [mine])), page = open(mine)
+        phone.files["pictures/\(mine.id.uuidString).jpg"] = Data([1])
+        serve(page.hear(Event(id: "", name: "shown"), now: now), &page, &phone)
+        phone.refuses = [name: "locked"]
+        press("how-delete", &page)
+        let before = phone.files
+        serve(page.hear(Event(id: "how-delete-yes", name: "press"), now: now), &page, &phone)
+        #expect(page.takeGo() == nil && page.takeNews() == nil && phone.files == before)
+        #expect(part("how-not-deleted", page) != nil && page.takeSay()?.hasPrefix("Not deleted.") == true)
+        phone.refuses = [:]
+        let trying = page.hear(Event(id: "how-delete-yes", name: "press"), now: now)
+        #expect(part("how-not-deleted", page) == nil)
+        for id in ["how-delete-yes", "how-delete-no", "how-done"] { #expect(page.hear(Event(id: id, name: "press"), now: now) == nil && page.takeGo() == nil, "it's on its way") }
+        serve(trying, &page, &phone)
+        #expect(page.takeGo() == .back(said: .fields(["deleted": .flag(true)])) && phone.log()?.entries == [] && phone.files.count == 1)
+    }
+
+    @Test func aDeleteAFullPhoneCantSaveSaysSoAndTriesAgain() {
+        let mine = real()
+        var phone = FakePhone("sam", GutLog(entries: [mine])), page = open(mine)
+        serve(page.hear(Event(id: "", name: "shown"), now: now), &page, &phone)
+        phone.refuses = ["write gut-log.json": "full"]
+        press("how-delete", &page)
+        serve(page.hear(Event(id: "how-delete-yes", name: "press"), now: now), &page, &phone)
+        #expect(page.takeGo() == nil && part("how-unsaved", page) != nil && page.takeSay()?.hasPrefix("Not saved.") == true && phone.log()?.entries == [mine])
+        var leaving = page
+        _ = leaving.hear(Event(id: "how-done", name: "press"), now: now)
+        #expect(leaving.takeGo() == .back(), "nobody is kept on the page")
+        phone.refuses = [:]
+        serve(page.hear(Event(id: "how-retry", name: "press"), now: now), &page, &phone)
+        #expect(page.takeGo() == .back(said: .fields(["deleted": .flag(true)])) && phone.log()?.entries == [])
     }
 
     private func real() -> GutLogEntry { GutLogEntry(type: .goodOl, at: now.addingTimeInterval(-360), dropID: "mine") }

@@ -218,7 +218,6 @@ import Testing
         #expect(page.takeSay() == "Added to Today" && !texts(page).contains("Not saved") && phone.log()?.entries.count == 2)
     }
 
-    /// The page it opens shows a made-up poo, so deleting that one would take the real one.
     @Test func aRealOneOpensByItsIdAndIsReadAgainAfterwards() throws {
         let mine = entry(-60), id = "log-\(mine.id.uuidString)"
         var phone = FakePhone("sam", GutLog(entries: [mine])), page = try book([mine])
@@ -229,7 +228,7 @@ import Testing
         var changed = GutLog(entries: [mine])
         changed.edit(mine.id, now: now) { $0.bristol = .six }
         phone.files["gut-log.json"] = FakePhone.saved(changed)
-        serve(page.hear(Event(id: "how", name: "returned", value: .fields(["deleted": .flag(true)])), now: now), &page, &phone)
+        serve(page.hear(Event(id: "how", name: "returned"), now: now), &page, &phone)
         #expect(page.log?.entries.map(\.bristol) == [.six] && phone.log() == changed && page.takeSay() == nil)
     }
 
