@@ -2,11 +2,10 @@
 
 When the shared pages take over from the app in [`Poopalz`](../Poopalz), nobody may lose anything ([#618](https://github.com/ourostack/poopalz/issues/618)). This is everything they have to find, under the name it has now. If you change what the app keeps, change this too: `KeptOnThePhoneTests` fails when a `poopalz.` setting isn't here. Nothing checks new files or Keychain items, so add those by hand.
 
-"Shared pages" says whether [`OuroApp`](https://github.com/ourostack/ouro-ui-apple/tree/main/Sources/OuroApp), which runs them on an iPhone, can open a thing as it is.
+"Shared pages" says whether [`OuroApp`](https://github.com/ourostack/ouro-ui-apple/tree/main/Sources/OuroApp), which runs them on an iPhone, can open a thing as it is, delete it and, for a file, find it by listing its folder.
 
 - **Yes:** the bytes, under their own name. The rules for what's in them are still in `PoopalzCore`.
 - **Once told where:** the same, after the app has said where the thing is when it makes its store. `SavedSetsBothWaysTests` shows how.
-- **No:** it can't reach it.
 
 A date is written in one of two ways, except in `diagnostics.json`. **Text dates** are UTC with exactly three decimals, such as `2026-12-22T14:05:09.120Z` (`JSONEncoder.poopalz`). **Number dates** are seconds since 1 January 2001, UTC (a plain `JSONEncoder`).
 
@@ -19,10 +18,10 @@ All in `Library/Application Support/Poopalz/`. The folder is marked to stay out 
 | `gut-log.json` | The private log of the account in `poopalz.logOwner`, the first to sign in here. Before anybody has, nobody's. | `GutLog`, as in [LOG-FORMAT.md](../api/LOG-FORMAT.md#the-log), text dates | `SavedLog`, `GutLogFile` | Yes |
 | `gut-log-<account id>.json` | Everybody else's log. **The owner of `gut-log.json` can have one too:** builds up to 27 could leave their log here, and today's app joins the two when they sign in. | The same | The same. It finds them by listing the folder. | Yes |
 | `loose-gut-log.json` | Poos logged while nobody was signed in, once `gut-log.json` was somebody's | The same | The same | Yes |
-| `<any of those>.damaged-<UUID>` | A log that couldn't be read, moved aside so it's never written over | Whatever was there | Nothing reads it. It goes when its log is deleted. | Only to delete it, with its log |
-| `outbox-<account id>.json` | Drops one account hasn't sent yet | `Outbox`: `items` of `OutboxDrop`, text dates | `OutboxFile`. It finds them by listing the folder. | Yes, if the account is known |
+| `<any of those>.damaged-<UUID>` | A log that couldn't be read, moved aside so it's never written over | Whatever was there | Nothing reads it. It goes when its log is deleted. | Yes. They have to delete it with its log too. |
+| `outbox-<account id>.json` | Drops one account hasn't sent yet | `Outbox`: `items` of `OutboxDrop`, text dates | `OutboxFile`. It finds them by listing the folder. | Yes |
 | `outbox.json` | The same for nobody yet, or from a build that kept one for the whole phone. It joins the next person's. | The same | `OutboxFile` | Yes |
-| `pictures/<log entry id>.jpg` | The private picture of one poo, at most 1600 pixels on its longest side. iOS keeps it locked while the phone is. | JPEG | `PrivatePictures` | Yes. Without `protectFiles(in: "pictures")`, one it saves is open after the first unlock, which is weaker. |
+| `pictures/<log entry id>.jpg` | The private picture of one poo, at most 1600 pixels on its longest side. iOS keeps it locked while the phone is. | JPEG | `PrivatePictures` | Once told to lock them: `protectFiles(in: "pictures")`. Without it, one they save is open after the first unlock, which is weaker. |
 | `diagnostics.json` | Up to 50 crash and hang reports that haven't been sent | A list of `DiagnosticsReport`, from app-services. Its times are text without decimals, such as `2026-12-22T14:05:09Z`. | `Telemetry` | Yes |
 
 The export for a doctor is made in `tmp/export/` and isn't needed again.
