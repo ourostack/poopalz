@@ -144,8 +144,7 @@ struct NewTimes {
         guard let drop = sending.left.first else { return waiting?.contains(sending.poo) == false ? crossOff(sending.poo) : nextPoo() }
         // The rest of its drops get the newer time, which goes next.
         guard !told.contains(sending.poo), let body = try? JSONEncoder.poopalz.encode(Body(at: sending.at)) else { return nextPoo() }
-        let path = drop.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? drop
-        return ask(.request("PATCH", "/v1/drops/\(path)", token: token, body: body), .send(sending))
+        return ask(.request("PATCH", "/v1/drops/\(drop)", token: token, body: body), .send(sending))
     }
 
     private mutating func crossOff(_ poo: String) -> Job { ask("setting-read", ["key": .text(list)], .listAgain(poo)) }

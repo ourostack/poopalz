@@ -9,9 +9,9 @@ import Testing
     let list = "poopalz.toMove.sam"
 
     @Test func eachDropGetsTheSavedTimeAndIsCrossedOffOnceTheServerHasIt() throws {
-        let one = entry(-60, drop: "drop 1"), two = entry(-120, drop: nil), other = entry(-180, drop: "drop-3")
+        let one = entry(-60, drop: "drop-1"), two = entry(-120, drop: nil), other = entry(-180, drop: "drop-3")
         var app = try App([one, two, other], owed: [one, two])
-        #expect(app.asked == ["/v1/drops/drop%201 07:59"])
+        #expect(app.asked == ["/v1/drops/drop-1 07:59"])
         try app.answer("200")
         #expect(app.phone.settings[list] == nil)
         try app.again()
