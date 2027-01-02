@@ -50,6 +50,7 @@ import Testing
 
     /// True if Colin turned up.
     private func fling(_ stage: ShowStage) -> Bool {
+        stage.touch()
         stage.turn(to: .coffee, speed: 1800, clockwise: true)
         clock.now += 0.1
         let came = stage.frame(at: clock.now, points: 1).items.contains { item in
