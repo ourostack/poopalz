@@ -11,7 +11,8 @@ private struct Refused: Decodable { var error: Refusal }
 extension Job.Work {
     /// Asks our server, once, as whoever the token is for.
     static func request(_ method: String, _ path: String, token: String? = nil, body: Data? = nil) -> Job.Work {
-        var headers: [String: Value] = [:], input: [String: Value] = ["url": .text(Job.api + path), "method": .text(method), "retryable": .flag(false)]
+        // Without this, our server calls a kind newer than the first builds a good ol' one.
+        var headers: [String: Value] = ["x-poopalz-kinds": "any"], input: [String: Value] = ["url": .text(Job.api + path), "method": .text(method), "retryable": .flag(false)]
         if let token { headers["authorization"] = .text("Bearer \(token)") }
         if body != nil {
             headers["content-type"] = "application/json"

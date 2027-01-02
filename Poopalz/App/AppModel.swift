@@ -1934,23 +1934,7 @@ final class AppModel {
 
     /// Everyone you've invited or asked, and where they're at. Someone who said yes stays for a week.
     var inviteList: [Invited] {
-        let fresh = pals.filter { ($0.since ?? .distantPast) > now().addingTimeInterval(-7 * 86_400) }
-        var said = fresh.filter { joinedIDs.contains($0.id) }
-        var open: [Invited] = []
-        for invite in waiting {
-            let person = invited[invite.code]
-            // They joined some other way, such as your handle, so the invite never heard. Their name is all there is to go on.
-            if let person, let pal = pals.first(where: { !joinedIDs.contains($0.id) && $0.name.caseInsensitiveCompare(person.name) == .orderedSame && ($0.since ?? .distantPast) > invite.at }) {
-                if fresh.contains(pal), !said.contains(pal) { said.append(pal) }
-                continue
-            }
-            open.append(Invited(id: invite.code, name: person?.name ?? "Someone you invited", status: invite.here == true ? .here : invite.openedAt == nil ? .sent(invite.at) : .opened,
-                                invite: invite, nudgedAt: person?.nudgedAt))
-        }
-        return open + asked.map { pal in
-            let id = "@\(pal.handle ?? pal.id)"
-            return Invited(id: id, name: pal.name, status: .here, nudgedAt: invited[id]?.nudgedAt)
-        } + said.map { Invited(id: $0.id, name: $0.name, status: .pals) }
+        InvitedPerson.list(waiting: waiting, joined: joinedIDs, asked: asked, pals: pals, now: now()) { id in invited[id].map { ($0.name, $0.nudgedAt) } }
     }
 
     /// One nudge a day each, so nobody gets pestered.

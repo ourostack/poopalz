@@ -1,5 +1,7 @@
 # The pages in Packages/PoopalzPages on iPhone, on made-up data. It isn't the app in the App Store.
 name: Pages
+# What one page needs here, such as a package, is a file of its own in needs/. pages/lists.mjs lists those files in needs.json.
+include: [needs.json]
 options:
   bundleIdPrefix: com.poopalz.pages
   deploymentTarget:
@@ -17,7 +19,7 @@ packages:
     path: ../../Packages/PoopalzPages
   OuroUIApple:
     url: https://github.com/ourostack/ouro-ui-apple
-    revision: 1b350e392eaef11231ac9a32ce02208a684d7fca # main, which wraps long words in a row, until a release has it
+    revision: 140bd56e240bc3cf08e804791738120eefa2b246 # main, which says when an iPhone Duo is folded shut, until a release has it
 targets:
   Pages:
     type: application
@@ -25,10 +27,7 @@ targets:
     sources:
       - Sources
       - ../parts
-      - ../../Poopalz/App/IdeaBoards.swift
-      # How today's app draws him, until it draws its pages this way too.
-      - ../../Poopalz/Features/Wheel/ShowDrawing.swift
-      - ../../Poopalz/Design/Palette.swift
+      - ../../Poopalz/Borrowed # files of today's app that a page uses too
       - ../../Poopalz/Resources/Assets.xcassets # has the pals
     dependencies:
       - package: PoopalzCore
@@ -36,7 +35,7 @@ targets:
       - package: PoopalzPages
         product: PoopalzPages
       - package: OuroUIApple
-        products: [OuroA2UI, OuroApp, OuroHX, OuroIdeas, OuroIdeasService]
+        products: [OuroA2UI, OuroApp, OuroHX]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.poopalz.pages
@@ -53,7 +52,22 @@ targets:
     sources: [Tests]
     dependencies:
       - target: Pages
+  # Only an iPhone Duo folds, so these have a scheme of their own (.github/workflows/pages-duo.yml).
+  DuoTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Duo, Tests/Fresh.swift]
+    dependencies:
+      - target: Pages
+      - package: OuroUIApple
+        product: OuroHXTesting
 schemes:
+  Duo:
+    build:
+      targets:
+        Pages: all
+    test:
+      targets: [DuoTests]
   Pages:
     build:
       targets:

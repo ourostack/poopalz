@@ -3,6 +3,7 @@ package com.poopalz.pages.test;
 import static org.junit.Assert.assertTrue;
 
 import android.graphics.Point;
+import android.view.accessibility.AccessibilityNodeInfo;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
@@ -54,6 +55,27 @@ public class PalListTest {
         press(By.desc(name));
     }
 
+    /** The field itself says what's wrong with it. The words drawn under it are hidden from a screen reader, and so from {@link #see}. */
+    private void hearWrong(String words) throws Exception {
+        CharSequence said = null;
+        for (int tries = 0; tries < 20; tries++) {
+            AccessibilityNodeInfo field = fieldIn(InstrumentationRegistry.getInstrumentation().getUiAutomation().getRootInActiveWindow());
+            if (field != null && field.refresh()) said = field.getError();
+            if (said != null && words.contentEquals(said)) return;
+            Thread.sleep(250);
+        }
+        throw new AssertionError("the field says " + said + " is wrong, not " + words);
+    }
+
+    private static AccessibilityNodeInfo fieldIn(AccessibilityNodeInfo part) {
+        if (part == null || "android.widget.EditText".contentEquals(String.valueOf(part.getClassName()))) return part;
+        for (int i = 0; i < part.getChildCount(); i++) {
+            AccessibilityNodeInfo field = fieldIn(part.getChild(i));
+            if (field != null) return field;
+        }
+        return null;
+    }
+
     private void open(String page, String first) throws Exception {
         // A new start each time, so the page is as it was made up.
         App.clear(phone);
@@ -93,7 +115,17 @@ public class PalListTest {
             see("On Poopalz, hasn't said yes yet");
             picture(look + "-asked");
 
-            // "Add a pal" has a text field, which waits for ouro-ui-android#272.
+            press(By.text("Add a pal"));
+            BySelector field = By.clazz("android.widget.EditText");
+            press(field);
+            phone.findObject(field).setText("nobody");
+            phone.pressEnter();
+            picture(look + "-adding");
+            hearWrong("Nobody has that handle.");
+            phone.findObject(field).setText("gustotal");
+            phone.pressEnter();
+            see("Gus");
+
             open("pals?invite=zoe4you", "Add a pal?");
             picture(look + "-invited");
             press("Add pal, Zoe");

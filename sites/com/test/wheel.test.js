@@ -21,7 +21,7 @@ test("the wheel on the home page has the app's colours", () => {
 
 test("Send on the home page's wheel has the app's colours, by day and by night", () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-  const palette = read("../../../Poopalz/Design/Palette.swift");
+  const palette = read("../../../Poopalz/Borrowed/Palette.swift");
   const button = read("../../../Poopalz/Features/Wheel/PooWheel.swift").split("Button(action: drop)")[1].split(".buttonStyle")[0];
   const [, words] = button.match(/\.foregroundStyle\(Palette\.(\w+)\)/);
   const [, back] = button.match(/\.background\(Palette\.(\w+), in: \.capsule\)/);

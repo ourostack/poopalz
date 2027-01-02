@@ -63,7 +63,7 @@ targets:
     sources:
       - PoopalzWidgets
       - Poopalz/App/QuickDrop.swift
-      - Poopalz/Design/Palette.swift
+      - Poopalz/Borrowed/Palette.swift
       - Poopalz/Resources/Assets.xcassets
     dependencies:
       - package: PoopalzCore
