@@ -307,6 +307,69 @@ struct AppModelTests {
         #expect(model.pings == nil)
     }
 
+    /// The board hears where the news goes only once our server has this phone's token, and nowhere once they've turned it off.
+    @Test func newsAboutYourIdeasGoesOnlyWhereYouSaid() async throws {
+        let phone = Phone()
+        let told = OSAllocatedUnfairLock(initialState: [String?]())
+        let board = PretendIdeas(offline: false).store
+        let boards = IdeaBoards { _ in
+            var store = board
+            store.news = { address in told.withLock { $0.append(address) } }
+            return store
+        }
+        let fake = FakePoopalzService()
+        let model = AppModel(api: fake, tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: boards, permission: phone.permission)
+        await join(model)
+        let ideas = try #require(model.ideas), address = "news-of-\(try #require(model.account?.id))"
+        #expect(!model.canChooseIdeasPings)
+        await ideas.refresh()
+        ideas.draft = "a poo with a hat"
+        await ideas.send()
+        #expect(phone.asked == 0)
+
+        await model.enableNotifications()
+        #expect(phone.asked == 1)
+        #expect(model.canChooseIdeasPings)
+        await ideas.refresh()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(told.withLock { $0 }.isEmpty)
+        await model.didRegister(deviceToken: Data([1]))
+        await until { told.withLock { $0 } == [address] }
+        #expect(told.withLock { $0 } == [address])
+
+        try await model.setIdeasPings(false)
+        #expect(model.account?.ideasPings == false)
+        await until { told.withLock { $0 } == [address, nil] }
+        #expect(told.withLock { $0 } == [address, nil])
+        try await model.setIdeasPings(true)
+        await until { told.withLock { $0 } == [address, nil, address] }
+        #expect(told.withLock { $0 } == [address, nil, address])
+
+        // All of Poopalz's pings went off in the iPhone's Settings, and no other phone of theirs gets any.
+        phone.says = false
+        await model.registerForPushIfAllowed()
+        #expect(!model.canChooseIdeasPings)
+        await ideas.refresh()
+        await until { told.withLock { $0 }.count == 4 }
+        #expect(told.withLock { $0 } == [address, nil, address, nil])
+        #expect(await fake.devices.isEmpty)
+
+        // Back on. Our server needs the token again before it says where the news goes.
+        phone.says = true
+        await model.registerForPushIfAllowed()
+        await ideas.refresh()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(told.withLock { $0 }.count == 4)
+        await model.didRegister(deviceToken: Data([1]))
+        await until { told.withLock { $0 }.count == 5 }
+        #expect(told.withLock { $0 } == [address, nil, address, nil, address])
+
+        // Another of their phones turned them off.
+        _ = try await fake.setIdeasPings(false)
+        await model.learnIdeasPings()
+        #expect(model.account?.ideasPings == false)
+    }
+
     @Test func aPhoneThatCouldntRegisterSaysSoUntilItCan() async throws {
         let phone = Phone()
         phone.answered = true

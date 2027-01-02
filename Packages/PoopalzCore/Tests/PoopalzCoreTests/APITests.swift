@@ -425,6 +425,15 @@ private actor CountingProver: RequestProver {
         await #expect(throws: PoopalzServiceError.unreachable) { _ = try await api.pals() }
     }
 
+    /// The server ends the session only at `/v1/session`, so the phone it names must be in the query.
+    @Test func signingOutNamesThePhone() async throws {
+        let (api, tokens) = client()
+        StubProtocol.handler = { _ in (200, Data(#"{"ok":true}"#.utf8)) }
+        try await api.signOut(apnsToken: "0a1b")
+        #expect(StubProtocol.requests.map { $0.url?.absoluteString } == ["https://api.test/v1/session?device=0a1b"])
+        #expect(tokens.token() == nil)
+    }
+
     @Test func noTokenNoCall() async throws {
         let (api, _) = client(token: nil)
         await #expect(throws: PoopalzServiceError.signedOut) { _ = try await api.pals() }

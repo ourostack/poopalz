@@ -31,7 +31,7 @@ struct Leaving: Page {
     }
 
     private static let logOwner = "poopalz.logOwner", looseOwner = "poopalz.looseOwner", lastHere = "poopalz.lastHere",
-                       usedAnotherAPI = "poopalz.usedAnotherAPI", rememberWhere = "poopalz.rememberWhere"
+                       usedAnotherAPI = "poopalz.usedAnotherAPI", rememberWhere = "poopalz.rememberWhere", registeredToken = "poopalz.registeredToken"
     private static let mainLog = "gut-log.json", looseLog = "loose-gut-log.json"
 
     /// Without it, as when a link names this page, nothing is erased.
@@ -93,7 +93,9 @@ struct Leaving: Page {
         // Nothing waits for it: this phone has forgotten them, whether or not our server hears.
         guard why == .signOut, let token else { return nil }
         jobs += 1
-        return Job(id: "leaving-\(jobs)", work: .request("DELETE", "/v1/session", token: token))
+        // It names this phone, so nothing for them comes here any more.
+        let device = notes[Self.registeredToken]?.text.map { "?device=\($0)" } ?? ""
+        return Job(id: "leaving-\(jobs)", work: .request("DELETE", "/v1/session\(device)", token: token))
     }
 
     /// What a step asks the phone or our server. One that asks nothing puts what it stands for next.
@@ -190,7 +192,7 @@ struct Leaving: Page {
     private mutating func plan() {
         let lookAround: [Step] = [.note(Self.logOwner), .note(Self.looseOwner), .note(Self.lastHere), .files]
         left = switch why {
-        case .signOut: Self.settings(["inviteIsDead"]) + Self.signedOut
+        case .signOut: [.note(Self.registeredToken)] + Self.settings(["inviteIsDead"]) + Self.signedOut
         case .ended: lookAround + [.note(Self.usedAnotherAPI), .askAboutEverybody] + Self.signedOut
         case .deleteAccount:
             (id == nil ? [] : [.deleteAccount]) + lookAround + (id.map { [.everything($0)] } ?? [])
@@ -203,7 +205,7 @@ struct Leaving: Page {
     /// iOS gives up its copy of the drops waiting to go while they're still signed in, or one could go as whoever signs in next. Then
     /// the token goes before what says they're through first run, and the account last. If the app is closed halfway, it opens next on
     /// somebody whose token is gone, and that starts this again as `ended`.
-    private static let signedOut: [Step] = settings(["sawReactions", "sawStreaks", "ownWords", "lastLines", "pals", "ranPooping", "poopingDeck", "poopingLast", "poopingMet", "poopingOffer"])
+    private static let signedOut: [Step] = settings(["registeredToken", "sawReactions", "sawStreaks", "ownWords", "lastLines", "pals", "ranPooping", "poopingDeck", "poopingLast", "poopingMet", "poopingOffer"])
         + [.work(.ask(kind: "App.SendAsleep", input: .fields(["items": .list([])]))), .work(.ask(kind: "App.Export", input: .fields(["do": "forget"]))), .work(.delete(key: SavedAccount.token)), .work(.delete(setting: SavedAccount.onboarded)), .work(.delete(setting: SavedAccount.account))]
 
     private func everything(of id: String) -> [Step] {

@@ -62,6 +62,13 @@ public protocol PoopalzService: LockedLogService {
     /// Which of these belong to people who let pals find them: emails, and numbers such as +15552010123.
     func findPals(_ contacts: [String]) async throws -> [FoundPal]
     func setFindable(_ on: Bool) async throws -> Account
+    /// Pings about their ideas, on all their phones.
+    func setIdeasPings(_ on: Bool) async throws -> Account
+    /// Where the idea board sends its news for this person, or nil when none of their phones gets it. It makes a phone buzz, so
+    /// keep it out of logs.
+    func ideasAddress() async throws -> String?
+    /// This phone no longer shows pings, so none are sent to it.
+    func forgetDevice(apnsToken: String) async throws
     /// Hides a suggestion for good.
     func hideSuggestion(id: String) async throws
     func cancelInvite(code: String) async throws
@@ -243,6 +250,8 @@ public struct HTTPPoopalzService: PoopalzService {
     private struct FindBody: Encodable { var hashes: [String] }
     private struct FoundBody: Decodable { var found: [FoundPal] }
     private struct MuteBody: Encodable { var muted: Bool }
+    private struct IdeasPingsBody: Encodable { var ideasPings: Bool }
+    private struct IdeasAddress: Decodable { var to: String? }
     private struct FindableBody: Encodable { var findable: Bool; var byPhone = true }
     private struct MadeInvite: Decodable { var invite: Invite }
     private struct DropResponse: Decodable { var drop: Drop }
@@ -267,7 +276,7 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     public func signOut(apnsToken: String?) async throws {
-        _ = try await raw("DELETE", "/v1/session" + (apnsToken.map { "?device=\($0)" } ?? ""))
+        _ = try await raw("DELETE", "/v1/session", query: apnsToken.map { [URLQueryItem(name: "device", value: $0)] } ?? [])
         tokens.setToken(nil)
     }
 
@@ -388,6 +397,15 @@ public struct HTTPPoopalzService: PoopalzService {
     }
 
     public func setFindable(_ on: Bool) async throws -> Account { try await send("PATCH", "/v1/me", body: FindableBody(findable: on)) }
+
+    public func setIdeasPings(_ on: Bool) async throws -> Account { try await send("PATCH", "/v1/me", body: IdeasPingsBody(ideasPings: on)) }
+
+    public func ideasAddress() async throws -> String? {
+        let answer: IdeasAddress = try await send("GET", "/v1/ideas/news")
+        return answer.to
+    }
+
+    public func forgetDevice(apnsToken: String) async throws { _ = try await raw("DELETE", "/v1/devices/\(apnsToken)") }
 
     public func hideSuggestion(id: String) async throws { _ = try await raw("DELETE", "/v1/suggestions/\(id)") }
 

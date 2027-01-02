@@ -94,6 +94,7 @@ Lose one of these and something a person did, such as deleting a drop, never hap
 | `poopalz.whereStopSeen` | The stop they've been told about: the date in `poopalz.whereStopped` when they saw it | Account id to date |
 | `poopalz.zones.<account id>` | The time zones the phone has been in, for the "pooping?" ask | JSON as data, number dates: list of `zone` and `since` |
 | `poopalz.pushAsked`, `poopalz.pushAskedAtDrop` | We've asked about notifications | Yes or no |
+| `poopalz.registeredToken` | This phone's notification token, once our server has it. It says which phone to forget when this one's notifications are turned off. | Text, hex |
 | `poopalz.countingOff` | They turned our counts and crash reports off. **Losing it would count somebody who said no.** | Yes or no |
 | `poopalz.lidOpened` | They've opened the lid on a Duo's cover | Yes or no |
 
