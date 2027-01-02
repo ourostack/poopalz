@@ -140,6 +140,19 @@ public class WheelTest {
         }
     }
 
+    /** A pal who has just been drops in, and he tells you. */
+    @Test
+    public void aVisit() throws Exception {
+        for (String look : new String[] {"light", "dark"}) {
+            phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/drop?visit=yes com.poopalz.pages");
+            assertTrue("nobody visited", phone.wait(Until.hasObject(By.descStartsWith("Your poo, with Felix’s #stanky, from ")), 30_000));
+            Thread.sleep(1500);
+            picture(look + "-visit");
+            App.clear(phone);
+        }
+    }
+
     @Test
     public void standingStill() throws Exception {
         phone.executeShellCommand("settings put global animator_duration_scale 0");

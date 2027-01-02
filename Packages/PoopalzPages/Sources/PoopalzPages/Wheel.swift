@@ -14,6 +14,9 @@ struct Wheel: Page {
     private var knowsAll = true
     /// Who is signed in, in place of the made-up ones.
     private var mine = YouAndPals()
+    private var news = PalNews()
+    /// A made-up pal who has just been, for a link to show.
+    private var madeUpNews: PooStage.Around.News?
     /// The page has come up, and what it does then waits for who you are.
     private var isComingUp = false
     private var who: YouAndPals.Who = .nobody
@@ -36,13 +39,15 @@ struct Wheel: Page {
     private struct Said { var id: String, words: String }
     /// What the host keeps for the next time the app opens, by the names and in the form the iPhone app has always had.
     /// The poo's come first, because he waits for them.
-    private enum Kept: String, CaseIterable { case show = "poopalz.show", special = "poopalz.showSpecial", ownWords = "poopalz.ownWords", lastLines = "poopalz.lastLines" }
+    private enum Kept: String, CaseIterable { case show = "poopalz.show", special = "poopalz.showSpecial", told = "poopalz.showTold", ownWords = "poopalz.ownWords", lastLines = "poopalz.lastLines" }
     /// Nothing is saved before it has been read, or what was there would be lost.
     private var haveRead: Set<Kept> = []
     private var unsaved: Set<Kept> = []
     /// What the poo remembers, and the last special line he said.
     private var memory: Show.Memory?
     private var special: String?
+    /// When the newest news he has told was, in milliseconds since 1970.
+    private var toldAt = 0.0
     /// The phone has yet to say what he remembers, or that it can't.
     private var isReading = true
     /// You've never dropped one. Only a link says so until this page reads the real log (ourostack/poopalz#814).
@@ -81,13 +86,17 @@ struct Wheel: Page {
             if let kind = PooType.onTheWheel.first(where: { $0.rawValue == event.value["kind"]?.text }) { type = kind }
             idea = Self.idea(event.value["idea"]?.text) ?? idea
             if event.value["first"]?.text == "yes" { isFirst = true }
+            if event.value["visit"]?.text == "yes" { madeUpNews = .init(name: "Felix", kind: .stanky, at: Self.milliseconds(now) - 6 * 60_000, isMadeUp: true) }
             isComingUp = true
             outgoing.shown(noSignal: event.value["signal"] == "none")
+            news.shown()
             return mine.shown()
         case ("again", _):
             outgoing.again()
             // Coming up, it's looking already. Under your loo it isn't, and who's signed in may have changed.
-            return !mine.isReading && who != .nobody ? mine.shown() : next(now)
+            guard !mine.isReading, who != .nobody else { return next(now) }
+            news.shown()
+            return mine.shown()
         case ("due", _):
             outgoing.due(now: now)
             return next(now)
@@ -114,6 +123,8 @@ struct Wheel: Page {
             guard let text = event.value["what"]?.text, let keeps = try? JSONDecoder().decode(PooStage.Keeps.self, from: Data(text.utf8)) else { break }
             if keeps.memory != memory { memory = keeps.memory; unsaved.insert(.show) }
             if let line = keeps.special, line != special { special = line; unsaved.insert(.special) }
+            if let at = keeps.told, at > toldAt { toldAt = at; unsaved.insert(.told) }
+            if keeps.toldMadeUp == madeUpNews?.at { madeUpNews = nil }
             isKeeping = true
             return next(now)
         case ("send", "drop-wheel"), ("press", "drop-brewing"):
@@ -185,7 +196,7 @@ struct Wheel: Page {
             looksAtPings = false
             if let job = pushAsking.shown() { return job }
         }
-        return outgoing.send(token: mine.token, isReading: mine.isReading, now: now) ?? mine.fetch()
+        return outgoing.send(token: mine.token, isReading: mine.isReading, now: now) ?? fetch()
     }
 
     /// The next thing to read or save, one at a time.
@@ -202,6 +213,8 @@ struct Wheel: Page {
         // Bytes, as the iPhone app has it.
         case .show: .fields(["$bytes": .text(((try? JSONEncoder().encode(memory)) ?? Data()).base64EncodedString())])
         case .special: special.map { .text($0) } ?? .nothing
+        // A date, as the iPhone app has it.
+        case .told: .fields(["$date": .number(toldAt)])
         case .ownWords: .list(ownWords.map { .text($0.words) })
         case .lastLines: .fields(Dictionary(uniqueKeysWithValues: last.map { ($0.key.rawValue, .number(Double($0.value))) }))
         }
@@ -224,6 +237,10 @@ struct Wheel: Page {
             outgoing.answer(id, outcome, now: now)
             return next(now)
         }
+        if PalNews.isMine(id) {
+            news.answer(id, outcome)
+            return next(now)
+        }
         guard let kept = Kept(rawValue: id) else { return pushAsking.answer(id, outcome) ?? next(now) }
         (isAsking, looksAtPings) = (false, true)
         let isSaved = haveRead.contains(kept)
@@ -241,9 +258,13 @@ struct Wheel: Page {
         return next(now)
     }
 
+    /// What our server is asked for, once the phone has nothing left to say.
+    private mutating func fetch() -> Job? { mine.fetch() ?? news.fetch(token: mine.token) }
+
     private mutating func takeMine() {
         // Somebody else's picks aren't yours.
         if mine.who != who, mine.who.id != who.id || mine.who == .unclear { (chosen, isChoosing) = ([], false) }
+        if mine.who.id != who.id { news.forget() }
         who = mine.who
         (name, pals, knowsAll) = switch who {
         case .nobody: (madeUp.name, madeUp.pals, true)
@@ -259,6 +280,7 @@ struct Wheel: Page {
             guard let data = value["$bytes"]?.text.flatMap({ Data(base64Encoded: $0) }), let before = try? JSONDecoder().decode(Show.Memory.self, from: data) else { break }
             memory = memory?.after(before) ?? before
         case .special: special = special ?? value.text
+        case .told: toldAt = max(toldAt, value["$date"]?.number ?? 0)
         case .ownWords:
             for words in (value.list ?? []).compactMap(\.text) where ownWords.count < 3 && !words.isEmpty && !ownWords.contains(where: { $0.words == words }) {
                 ownWords.append(newly(words))
@@ -379,8 +401,19 @@ struct Wheel: Page {
         let hasQuestion = pushAsking.question != nil
         return PooStage.Around(rolls: rolls, letters: isWriting ? words.text.count : nil, hasWords: !words.trimmed.isEmpty,
                                isAsking: hasQuestion && idea == nil, isHeld: hasQuestion && idea != nil, isFirst: isFirst,
-                               memory: haveRead.contains(.show) ? memory : nil, special: special, isReading: isReading)
+                               memory: haveRead.contains(.show) ? memory : nil, special: special, isReading: isReading, news: hasNews)
     }
+
+    /// Nobody, until it's known who is here and what he has told, or he'd tell somebody else's or tell it again.
+    private var hasNews: [PooStage.Around.News]? {
+        guard !mine.isReading else { return nil }
+        if who == .nobody { return madeUpNews.map { [$0] } }
+        guard haveRead.contains(.told) else { return nil }
+        let new = news.latest.map { PooStage.Around.News(name: short($0.from.name), kind: $0.type, at: Self.milliseconds($0.at)) }.filter { $0.at > toldAt }
+        return new.isEmpty ? nil : Array(new.prefix(3))
+    }
+
+    private static func milliseconds(_ date: Date) -> Double { (date.timeIntervalSince1970 * 1000).rounded() }
 
     private var says: [Node] {
         guard !isToNobody else { return [] }

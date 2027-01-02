@@ -355,14 +355,14 @@ private struct Phone {
         case "key-read": (result["value"], bytes) = (0, [Data(token.utf8)])
         case "App.SendAsleep" where iOSSends: handed.append(try JSONDecoder().decode(Value.self, from: JSONSerialization.data(withJSONObject: input)))
         case "request":
-            let isPals = (input["url"] as? String)?.hasSuffix("/v1/pals") == true
-            if !isPals, hasSignal {
+            let isPals = (input["url"] as? String)?.hasSuffix("/v1/pals") == true, isFeed = (input["url"] as? String)?.contains("/v1/feed?") == true
+            if !isPals, !isFeed, hasSignal {
                 #expect(input["url"] as? String == "https://api.poopalz.com/v1/drops" && input["method"] as? String == "POST" && (input["headers"] as? [String: String])?["authorization"] == "Bearer \(token)")
                 sent.append(try JSONDecoder().decode([String: Value].self, from: given[try #require(input["body"] as? Int)]))
                 savedAtSend.append(try (waiting("outbox-riley.json")).map(\.id))
                 if isSlow { slow = id; return }
             }
-            let answer: Answer? = !hasSignal ? nil : isPals ? (200, #"{"pals":[{"id":"kim","name":"Kim"},{"id":"lee","name":"Lee"}]}"#) : answers.isEmpty ? nil : answers.removeFirst()
+            let answer: Answer? = !hasSignal ? nil : isPals ? (200, #"{"pals":[{"id":"kim","name":"Kim"},{"id":"lee","name":"Lee"}]}"#) : isFeed ? (200, #"{"items":[]}"#) : answers.isEmpty ? nil : answers.removeFirst()
             (result, bytes) = (Self.result(answer), [Data((answer?.body ?? "").utf8)])
         default: result = ["ok": false, "error": "unsupported"]
         }
