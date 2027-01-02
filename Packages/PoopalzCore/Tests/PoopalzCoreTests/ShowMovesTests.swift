@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import PoopalzRules
 
@@ -351,5 +352,91 @@ struct ShowMovesTests {
             show.tick(at: t)
             #expect(show.me.doing.act == .home && show.there(isAnother ? .beer : .coffee, t) > 0.99, "\(slows)")
         }
+    }
+
+    /// Flings the wheel and lets it run down by itself, as both wheels do, past each kind on the way. Gives back when it stopped.
+    private static func fling(_ show: inout Show, at start: Double, _ speed: Double, poked: Double = 0) -> Double {
+        let kinds = ShowTests.kinds, first = kinds.firstIndex(of: show.kind)!
+        var t = start, speed = speed, turned = 0.0, isPoked = poked == 0
+        while speed > 40 {
+            t += 1.0 / 120
+            turned += speed / 120
+            show.tick(at: t)
+            show.turn(at: t, to: kinds[(first + Int(turned / 30)) % kinds.count], speed: speed, clockwise: true, by: speed / 120)
+            if !isPoked, speed < poked {
+                isPoked = true
+                show.poke(at: t, 0, 20)
+            }
+            speed *= pow(0.18, 1.0 / 120)
+        }
+        show.turn(at: t, to: show.kind, speed: 2, clockwise: true)
+        show.tick(at: t + 0.4)
+        show.turn(at: t + 0.4, to: show.kind, speed: 0, clockwise: true)
+        show.land(at: t + 0.4)
+        return t + 0.4
+    }
+
+    /// Only a fling that was fast leaves him dizzy when it runs down by itself, and he's on the kind it stopped on.
+    @Test(arguments: [false, true], [300.0, 800, 900, 1400, 2400]) func aFastFlingThatRunsDownEndsDizzy(isStill: Bool, speed: Double) {
+        var show = Show(seed: 4, isStill: isStill)
+        show.enter(at: 0, saying: "Hi")
+        let t = Self.fling(&show, at: 5, speed)
+        #expect(show.me.doing.act == (speed > 820 ? .dizzy : .home))
+        #expect(!isStill || show.me.doing.act == .home || show.me.doing.being == show.kind)
+        show.tick(at: t + 4)
+        #expect(show.me.doing.act == .home && show.there(show.kind, t + 4) > 0.99)
+    }
+
+    /// Flung again while he's dizzy, he's dizzy for as long as the first time.
+    @Test func flungAgainHeIsDizzyForJustAsLong() {
+        var show = Show(seed: 4)
+        show.enter(at: 0, saying: "Hi")
+        let t = Self.fling(&show, at: 5, 900)
+        #expect(show.me.doing.act == .dizzy)
+        let again = Self.fling(&show, at: t, 830)
+        show.tick(at: again + 0.9)
+        #expect(show.me.doing.act == .dizzy)
+        show.tick(at: again + 2)
+        #expect(show.me.doing.act == .home)
+    }
+
+    /// A poke while it runs down doesn't spare him, and doesn't make it shorter.
+    @Test(arguments: [850.0, 500, 200]) func pokedOnTheWayHeStillEndsDizzy(poked: Double) {
+        var show = Show(seed: 4)
+        show.enter(at: 0, saying: "Hi")
+        let t = Self.fling(&show, at: 5, 900, poked: poked)
+        #expect(show.me.doing.act == .dizzy)
+        show.tick(at: t + 0.9)
+        #expect(show.me.doing.act == .dizzy)
+    }
+
+    /// A finger slowing it down is never quite steady. He stays dizzy, and it ends, also while the wheel still turns.
+    @Test(arguments: [149.0, 151]) func anUnsteadyFingerLeavesHimDizzy(last: Double) {
+        var show = Show(seed: 4)
+        show.enter(at: 0, saying: "Hi")
+        for (i, speed) in [900, 400, 149, 151, 149, last].enumerated() {
+            show.tick(at: 5 + Double(i) / 10)
+            show.turn(at: 5 + Double(i) / 10, to: .goodOl, speed: speed, clockwise: true, by: 10)
+        }
+        #expect(show.me.doing.act == .dizzy)
+        show.tick(at: 8)
+        #expect(show.me.doing.act == (last > 150 ? .run : .home))
+    }
+
+    /// Dropped or warned while he's dizzy, he does that to its end.
+    @Test(arguments: [false, true]) func gettingOverItNeverCutsInOnWhatComesNext(isWarning: Bool) {
+        var show = Show(seed: 4)
+        show.enter(at: 0, saying: "Hi")
+        show.tick(at: 5)
+        show.turn(at: 5, to: .goodOl, speed: 900, clockwise: true, by: 10)
+        show.turn(at: 5.2, to: .goodOl, speed: 0, clockwise: true)
+        show.land(at: 5.2)
+        show.tick(at: 6.7)
+        #expect(show.me.doing.act == .dizzy)
+        if isWarning { show.warn(at: 6.7) } else { show.send(at: 6.7, saying: "Gone.") }
+        show.tick(at: 7.4)
+        let act = show.me.doing.act
+        show.tick(at: 7.6)
+        #expect(act != .dizzy && act != .home && show.me.doing.act == act)
     }
 }

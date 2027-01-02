@@ -140,6 +140,8 @@ public struct Show: Sendable {
     private var asleepAt = 0.0
     private var held: Who?
     private var shouted = -9.0, dizzyUntil = 0.0
+    /// The wheel went fast enough to make him dizzy, and hasn't nearly stopped since.
+    private var isWild = false
     private var hasShownOutfit = false, hasBrush = false
     private var missed: String?
     /// What he's asked, while he waits for the answer.
@@ -283,7 +285,7 @@ public struct Show: Sendable {
     }
     private mutating func doEnter(at t: Double, saying line: String, for hold: Double, asleep: Bool) {
         (cues, guest, friend, self.line, phase, hasSign, settled, landed) = ([], nil, nil, [], .on, false, t + 0.9, kind)
-        (lastTouch, bore, pokes, held, band, speed) = (t, 0, [], nil, 0, 0)
+        (lastTouch, bore, pokes, held, band, speed, isWild) = (t, 0, [], nil, 0, 0, false)
         (question, hint, smackAt) = (nil, nil, nil)
         (hasShownOutfit, hasToured, hasBrush) = (false, false, memory.brushDay != today)
         (me.pulled, me.doing, me.from, me.looking, me.shift) = (nil, Doing(), nil, nil, nil)
@@ -419,19 +421,22 @@ public struct Show: Sendable {
             nod(.guest, t + 0.08, clockwise ? 70 : -70)
         }
         let now = speed > 820 ? 4 : speed > 330 ? 3 : speed > 150 ? 2 : speed > 1 ? 1 : 0
-        (self.speed, band) = (speed, now)
+        let wasWild = isWild
+        (self.speed, band, isWild) = (speed, now, now == 4 || isWild && now >= 2)
         if speed > 1 { direction = clockwise ? 1 : -1 }
         if now > 0 { lastTouch = t }
         // Turned slowly, he's each kind as you reach it. Any quicker and he'd never get there. On his way in, that waits for him.
         if now >= 2 { settled = 0 } else if speed < 100, isNew || settled == 0 { settled = max(t, settled) } else if isNew { settled = 0 }
-        // Without a move to carry him over, he drops what he's doing to be the next one. Being dizzy still comes first.
-        if isNew, isStill, now < 2, phase == .on, me.doing.act != .home, me.doing.act != .tumble { start(.me, .home, t) }
+        // Without a move to carry him over, he drops what he's doing to be the next one. If he's dizzy, the next one is too.
+        if isNew, isStill, now < 2, phase == .on, me.doing.act != .home, me.doing.act != .tumble { start(.me, me.doing.act == .dizzy ? .dizzy : .home, t) }
         guard now != was, phase != .out, phase != .asleep else { return }
+        // A finger slowing it down is never quite steady, and that doesn't end it.
+        if now == 2, phase == .on, isReeling(.me, t) { return }
         if now >= 2, phase != .on { stop(t) }
         let pair = [Who.me, .guest].filter { one($0) != nil }
         if now >= 2 {
             drop(.visit, .idle)
-            let act: Act = now == 4 || was == 4 && now == 3 ? .tumble : .run
+            let act: Act = isWild ? .tumble : .run
             for who in pair where one(who)?.doing.act != act { start(who, act, t + (who == .me ? 0 : 0.13)) }
             if now >= 3, was < 3, t - shouted > 2.6 {
                 shouted = t
@@ -441,15 +446,21 @@ public struct Show: Sendable {
             }
             if now == 4 { shouted = t }
         }
-        if was == 4 && now < 4 || now <= 2 && me.doing.act == .tumble {
-            if now <= 2 { dizzy(t) }
-        } else if now < 2, was >= 2 {
-            for who in pair { start(who, .home, t + (who == .me ? 0 : 0.2)) }
+        guard now < 2 else { return }
+        if wasWild {
+            dizzy(t)
+        } else if was >= 2 {
+            for who in pair where !isReeling(who, t) { start(who, .home, t + (who == .me ? 0 : 0.2)) }
         }
     }
 
+    private func isReeling(_ who: Who, _ t: Double) -> Bool { t < dizzyUntil && one(who)?.doing.act == .dizzy }
+
     private mutating func dizzy(_ t: Double) {
         dizzyUntil = t + 2.3
+        // What was to end the last time, or a poke on the way, would cut this one short.
+        drop(.dizzy)
+        cues.removeAll { if case .home = $0.go { true } else { false } }
         hush()
         say(t, pick("dizzy", Lines.dizzy), 1.4)
         (memory.wasSpun, toured) = (true, 0)
@@ -676,7 +687,7 @@ public struct Show: Sendable {
     private mutating func doSend(at t: Double, saying line: String, toNobody: Bool = false, waits: Bool = false, isSure: Bool = true) {
         touch(at: t)
         fetch(t)
-        drop(.idle, .visit, .poke, .send, .dawdle, .coming, .chat, .climb, .leaving)
+        drop(.idle, .visit, .poke, .dizzy, .send, .dawdle, .coming, .chat, .climb, .leaving)
         (smackAt, dueAt) = (nil, t + (toNobody ? 1.9 : waits ? 2.7 : 2.25))
         hush()
         phase = .send
@@ -792,7 +803,7 @@ public struct Show: Sendable {
         if phase == .write { phase = .on }
         touch(at: t)
         fetch(t)
-        drop(.visit, .poke)
+        drop(.visit, .poke, .dizzy)
         hush()
         say(t, pick("warn", Lines.warn), 2.2)
         for a in all {
@@ -872,7 +883,7 @@ public struct Show: Sendable {
         case .home(let who):
             // While you write they read along, so that's what they go back to.
             if phase == .write { return start(who, .write, t) }
-            if phase != .out && phase != .asleep && band < 2 || who != .me { start(who, .home, t) }
+            if phase != .out && phase != .asleep && band < 2 || who != .me { start(who, .home, t) } else if phase == .on, me.doing.act == .dizzy { start(.me, .run, t) }
         case .thud:
             hit(.me, t, 4)
             hit(.guest, t, -3)
