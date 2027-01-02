@@ -349,13 +349,17 @@ final class FeelUITests: XCTestCase {
         let send = { [self] in
             let (app, send) = readyToSend()
             let result = OuroFeel(app).nothingJumpsAndComesBack { send.tap() }
-            XCTAssertTrue(app.buttons["celebration.done"].firstMatch.waitForExistence(timeout: patience), "Nothing was sent")
-            return result
+            let loo = app.buttons["celebration.done"].firstMatch
+            // A film that ends before the loo comes up shows a wheel where nothing has happened yet.
+            let sawIt = loo.exists
+            XCTAssertTrue(loo.waitForExistence(timeout: patience), "Nothing was sent")
+            return (result: result, sawIt: sawIt)
         }
-        var result = send(), tries = 1
+        var film = send(), tries = 1
         // A busy Mac can still hold the app long enough to hide what the check looks for.
-        while tries < 3, !result.passed, result.detections.isEmpty { (result, tries) = (send(), tries + 1) }
-        OuroFeel(XCUIApplication()).expect(result)
+        while tries < 3, film.result.detections.isEmpty, !film.result.passed || !film.sawIt { (film, tries) = (send(), tries + 1) }
+        OuroFeel(XCUIApplication()).expect(film.result)
+        XCTAssertTrue(film.sawIt || !film.result.passed, "The film ended before the loo came up, so nothing is known")
     }
     private enum Stay { case stayed, moved(String), unseen(String) }
     /// Films every frame from the tap on Send, and says whether `line` kept its place until the loo had covered it. The

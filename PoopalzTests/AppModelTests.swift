@@ -163,6 +163,22 @@ struct AppModelTests {
         #expect(ideas.landing == nil)
     }
 
+    /// That a thing is new is said once, even if you're back at once.
+    @Test func aNewThingYouHaveLeftDoesNotComeBack() async throws {
+        let boards = IdeaBoards { _ in
+            var store = PretendIdeas(offline: false).store
+            store.load = { IdeasPage(yours: [], others: [IdeasOther(id: "tash", words: "a tash", place: .in, spot: "wheel")], new: IdeasNew(id: "tash", spot: "wheel", name: "the tash")) }
+            return store
+        }
+        let model = AppModel(api: FakePoopalzService(seed: .crowd()), tokens: MemoryTokenStore(), logFile: GutLogFile(url: dir.appendingPathComponent("log.json")), defaults: defaults, ideaBoards: boards)
+        await join(model)
+        let ideas = try #require(model.ideas)
+        await ideas.refresh()
+        #expect(model.hasIdea(at: .wheel))
+        model.leftIdea(at: .wheel)
+        #expect(!model.hasIdea(at: .wheel))
+    }
+
     @Test func nothingYouWriteIsLookedUpBeforeYouSendIt() {
         #expect(IdeaBoards.service("rehearsal", at: URL(string: "http://127.0.0.1:9")!).store(String(repeating: "a", count: 64)).find == nil)
     }

@@ -502,7 +502,7 @@ struct WheelScreen: View {
     private func letGo(_ held: Binding<Foot?>, of hold: UUID?) {
         guard let foot = held.wrappedValue, foot.id == hold else { return }
         // You've left that idea. Its words only stayed until the loo was over them.
-        if case .idea = foot.line { model.ideas?.left(IdeaPlace.wheel.rawValue) }
+        if case .idea = foot.line { model.leftIdea(at: .wheel) }
         held.wrappedValue = nil
     }
 
