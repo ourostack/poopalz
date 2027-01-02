@@ -82,6 +82,8 @@ struct WheelPart: View {
         .onChange(of: isWatched) { watch() }
         .onChange(of: reduceMotion) { watch() }
         .onChange(of: around) { watch() }
+        // At first too, in case the page before this one went before it heard.
+        .onChange(of: poo.keeps, initial: true) { if owner != nil, let keeps = poo.keeps { part.emit("remember", ["what": .string(keeps)]) } }
         .onDisappear {
             isShown = false
             if owner != nil { poo.leave() }

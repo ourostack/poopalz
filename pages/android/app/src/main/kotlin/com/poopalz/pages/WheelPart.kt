@@ -94,7 +94,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun OuroScreenPart.WheelPart() = Wheel(
     words("label"), list("options"), list("names"), list("marks"), list("tags"), list("fills"), words("chosen"), words("action"), props["prompt"] as? String, props["poo"] as? String, props["alone"] == true, props["around"] as? String, Modifier.focusRequester(focus),
-    onPick = { send("pick", mapOf("option" to it)) }, onSend = { send("send") },
+    onPick = { send("pick", mapOf("option" to it)) }, onSend = { send("send") }, onRemember = { send("remember", mapOf("what" to it)) },
 )
 
 private val cream = Color(0xFFFCF5EB)
@@ -240,14 +240,14 @@ private class Turner(private val options: List<String>, chosen: String, private 
 @Composable
 private fun Wheel(
     label: String, options: List<String>, names: List<String>, marks: List<String>, tags: List<String>, fills: List<String>, chosen: String, action: String, prompt: String?,
-    poo: String?, alone: Boolean, around: String?, modifier: Modifier, onPick: (String) -> Unit, onSend: () -> Unit,
+    poo: String?, alone: Boolean, around: String?, modifier: Modifier, onPick: (String) -> Unit, onSend: () -> Unit, onRemember: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val turner = remember(options) { Turner(options, chosen, scope) }
     turner.reduced = Ouro.look.reduceMotion
     turner.waits = prompt != null
     turner.onPick = onPick
-    val stage = if (poo == null) null else rememberPoo(poo, alone, around) { turner.kind() }
+    val stage = if (poo == null) null else rememberPoo(poo, alone, around, onRemember) { turner.kind() }
     turner.poo = stage
     val send by rememberUpdatedState(onSend)
     LaunchedEffect(turner, chosen) { turner.hear(chosen) }

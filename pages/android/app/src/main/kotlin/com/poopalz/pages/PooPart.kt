@@ -123,6 +123,8 @@ internal class OnStage(private val scope: CoroutineScope) {
         private set
     /** How many of the screen's own points each hundredth of the window's radius gets. */
     var points = 1f
+    /** Hears what the page should keep for him, while there's a page to. */
+    var onRemember: ((String) -> Unit)? = null
     private var isOn = false
     /** Seconds until he needs drawing again. Nothing while he's asleep. */
     private var next: Double? = null
@@ -140,6 +142,7 @@ internal class OnStage(private val scope: CoroutineScope) {
         spoken = state.getString("spoken")
         thumps = state.getInt("thumps")
         next = if (state.has("next")) state.getDouble("next") else null
+        if (reply.has("keeps")) onRemember?.invoke(reply.getString("keeps"))
         val words = reply.getJSONArray("words")
         val numbers = ByteBuffer.wrap(packet.bytes[0]).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
         return Drawing(FloatArray(numbers.remaining()).also { numbers.get(it) }, List(words.length()) { words.getString(it) })
@@ -208,12 +211,20 @@ internal class OnStage(private val scope: CoroutineScope) {
 
 /** Keeps him going while he's on the screen. */
 @Composable
-internal fun rememberPoo(owner: String, isAlone: Boolean, around: String?, kind: () -> String): OnStage {
+internal fun rememberPoo(owner: String, isAlone: Boolean, around: String?, onRemember: (String) -> Unit, kind: () -> String): OnStage {
     val scope = rememberCoroutineScope()
     val stage = remember { OnStage(scope) }
     val isStill = Ouro.look.reduceMotion
     val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
     val on by rememberUpdatedState(kind)
+    val remembers by rememberUpdatedState(onRemember)
+    DisposableEffect(stage) {
+        stage.onRemember = { remembers(it) }
+        onDispose {
+            stage.onRemember = null
+            stage.leave()
+        }
+    }
     DisposableEffect(stage, lifecycle, owner, isAlone, isStill, around) {
         val look = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START) stage.show(owner, on(), isAlone, isStill, around)
@@ -223,7 +234,6 @@ internal fun rememberPoo(owner: String, isAlone: Boolean, around: String?, kind:
         lifecycle?.addObserver(look)
         onDispose { lifecycle?.removeObserver(look) }
     }
-    DisposableEffect(stage) { onDispose { stage.leave() } }
     LaunchedEffect(stage) { stage.run() }
     val haptics = LocalHapticFeedback.current
     val felt = remember { intArrayOf(-1) }
