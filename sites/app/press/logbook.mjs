@@ -27,6 +27,11 @@ export default async function ({ page, see, picture }) {
   const stanky = page.getByRole("button", { name: /^Stanky/ });
   await stanky.click();
   await page.getByText("Your log", { exact: true }).waitFor({ state: "hidden" });
+  await see("When was it?");
+  await button("Change the time").click();
+  await button("Day before").click();
+  await page.getByText(/day, \d+:\d\d|, \w{3} \d+, \d+:\d\d/).first().waitFor();
+  await picture("time");
   await button("Done").click();
   // Coming back puts focus on the poo they opened.
   await stanky.and(page.locator(":focus")).waitFor();
