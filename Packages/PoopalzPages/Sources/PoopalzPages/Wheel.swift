@@ -35,10 +35,18 @@ struct Wheel: Page {
     private var saidSoFar = 0
     private struct Said { var id: String, words: String }
     /// What the host keeps for the next time the app opens, by the names and in the form the iPhone app has always had.
-    private enum Kept: String, CaseIterable { case ownWords = "poopalz.ownWords", lastLines = "poopalz.lastLines" }
+    /// The poo's come first, because he waits for them.
+    private enum Kept: String, CaseIterable { case show = "poopalz.show", special = "poopalz.showSpecial", ownWords = "poopalz.ownWords", lastLines = "poopalz.lastLines" }
     /// Nothing is saved before it has been read, or what was there would be lost.
     private var haveRead: Set<Kept> = []
     private var unsaved: Set<Kept> = []
+    /// What the poo remembers, and the last special line he said.
+    private var memory: Show.Memory?
+    private var special: String?
+    /// The phone has yet to say what he remembers, or that it can't.
+    private var isReading = true
+    /// You've never dropped one. Only a link says so until this page reads the real log (ourostack/poopalz#814).
+    private var isFirst = false
     private var isAsking = false
     private var pushAsking = PushAsking()
     private var idea: Idea?
@@ -68,6 +76,7 @@ struct Wheel: Page {
             // The widget's buttons name a kind.
             if let kind = PooType.onTheWheel.first(where: { $0.rawValue == event.value["kind"]?.text }) { type = kind }
             idea = Self.idea(event.value["idea"]?.text) ?? idea
+            if event.value["first"]?.text == "yes" { isFirst = true }
             isComingUp = true
             return mine.shown()
         case ("change", "drop-own"): if let text = event.text, let edit = event.edit { _ = words.take(fitting(text), edit) }
@@ -82,6 +91,11 @@ struct Wheel: Page {
         case ("press", "drop-another"): (rolls, isWriting) = (rolls + 1, false); words.clear()
         case ("pick", "drop-wheel"):
             if let kind = PooType(picked: event) { type = kind }
+        case ("remember", "drop-wheel"):
+            guard let text = event.value["what"]?.text, let keeps = try? JSONDecoder().decode(PooStage.Keeps.self, from: Data(text.utf8)) else { break }
+            if keeps.memory != memory { memory = keeps.memory; unsaved.insert(.show) }
+            if let line = keeps.special, line != special { special = line; unsaved.insert(.special) }
+            return keep()
         case ("send", "drop-wheel"), ("press", "drop-brewing"):
             guard back.map({ now.timeIntervalSince($0) > 0.8 }) ?? true else { break }
             send(event.name == "send" ? type : .warning, now: now)
@@ -108,7 +122,7 @@ struct Wheel: Page {
         }
         unasked = kind == .warning ? nil : now
         go = .open("loo", given: .fields(["kind": .text(kind.rawValue), "pals": .number(Double(chosen.isEmpty && !knowsAll ? Loo.everyone : told.count)), "name": .text(name)]))
-        (chosen, rolls, isChoosing, isWriting) = ([], 0, false, false)
+        (chosen, rolls, isChoosing, isWriting, isFirst) = ([], 0, false, false, false)
         words.clear()
     }
 
@@ -130,6 +144,9 @@ struct Wheel: Page {
         unsaved.remove(kept)
         isAsking = true
         let value: Value = switch kept {
+        // Bytes, as the iPhone app has it.
+        case .show: .fields(["$bytes": .text(((try? JSONEncoder().encode(memory)) ?? Data()).base64EncodedString())])
+        case .special: special.map { .text($0) } ?? .nothing
         case .ownWords: .list(ownWords.map { .text($0.words) })
         case .lastLines: .fields(Dictionary(uniqueKeysWithValues: last.map { ($0.key.rawValue, .number(Double($0.value))) }))
         }
@@ -148,10 +165,12 @@ struct Wheel: Page {
         guard let kept = Kept(rawValue: id) else { return pushAsking.answer(id, outcome) ?? mine.fetch() }
         isAsking = false
         let isSaved = haveRead.contains(kept)
+        defer { if haveRead.isSuperset(of: [.show, .special]) { isReading = false } }
         switch outcome {
         case .value(let value, _): if !isSaved { take(value, kept) }
         case .failed("missing") where !isSaved, .failed("damaged") where !isSaved: break
         default:
+            isReading = false
             if isSaved { unsaved.insert(kept) }
             return pushAsking.shown() ?? mine.fetch()
         }
@@ -173,6 +192,10 @@ struct Wheel: Page {
     /// What was kept goes behind anything you've sent since.
     private mutating func take(_ value: Value, _ kept: Kept) {
         switch kept {
+        case .show:
+            guard let data = value["$bytes"]?.text.flatMap({ Data(base64Encoded: $0) }), let before = try? JSONDecoder().decode(Show.Memory.self, from: data) else { break }
+            memory = memory?.after(before) ?? before
+        case .special: special = special ?? value.text
         case .ownWords:
             for words in (value.list ?? []).compactMap(\.text) where ownWords.count < 3 && !words.isEmpty && !ownWords.contains(where: { $0.words == words }) {
                 ownWords.append(newly(words))
@@ -288,7 +311,8 @@ struct Wheel: Page {
     private var around: PooStage.Around {
         let hasQuestion = pushAsking.question != nil
         return PooStage.Around(rolls: rolls, letters: isWriting ? words.text.count : nil, hasWords: !words.trimmed.isEmpty,
-                               isAsking: hasQuestion && idea == nil, isHeld: hasQuestion && idea != nil)
+                               isAsking: hasQuestion && idea == nil, isHeld: hasQuestion && idea != nil, isFirst: isFirst,
+                               memory: haveRead.contains(.show) ? memory : nil, special: special, isReading: isReading)
     }
 
     private var says: [Node] {

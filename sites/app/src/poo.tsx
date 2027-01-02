@@ -14,6 +14,8 @@ interface Poo {
     next?: number;
   };
   words: string[];
+  /** What the page should keep for him, when it's new. */
+  keeps?: string;
   numbers: Float32Array;
 }
 
@@ -36,10 +38,11 @@ interface OnStage {
 }
 
 /** Keeps him going while he's on the screen. Without an `owner` there's nobody in the wheel, and nothing here does anything. */
-export function usePoo(owner: string | undefined, isAlone: boolean, around: string | undefined, kind: () => string): OnStage {
+export function usePoo(owner: string | undefined, isAlone: boolean, around: string | undefined, remember: (what: string) => void, kind: () => string): OnStage {
   const swift = useContext(DrawContext)!;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [{ says, sayings, spoken }, setSaid] = useState({ says: "", sayings: 0, spoken: "Your poo." });
+  const [keeps, setKeeps] = useState<string>();
   const isOn = useRef(false);
   const next = useRef<{ frame?: number; timer?: ReturnType<typeof setTimeout> }>({});
   const landing = useRef<{ kind: string; timer: ReturnType<typeof setTimeout> | undefined } | null>(null);
@@ -61,7 +64,8 @@ export function usePoo(owner: string | undefined, isAlone: boolean, around: stri
     next.current = {};
   }
 
-  function take({ state }: Poo) {
+  function take({ state, keeps }: Poo) {
+    if (keeps !== undefined) setKeeps(keeps);
     setSaid((was) => (was.says === state.says && was.sayings === state.sayings && was.spoken === state.spoken ? was : state));
     if (thumps.current !== undefined && state.thumps > thumps.current && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12);
     thumps.current = state.thumps;
@@ -128,6 +132,7 @@ export function usePoo(owner: string | undefined, isAlone: boolean, around: stri
     };
   }, [owner, isAlone]);
   useEffect(() => showing.current?.(), [around]);
+  useEffect(() => { if (keeps !== undefined) remember(keeps); }, [keeps]);
 
   return {
     says, sayings, spoken, canvas, tell,

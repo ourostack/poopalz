@@ -40,7 +40,7 @@ export function Wheel({ node, emit }: OuroScreenPartProps) {
   const turn = (to: number) => setRotation((at.current = to));
   /** The kind a ring turned this far is on. */
   const kindAt = (to: number) => options[onTop(to, count)]!;
-  const poo = usePoo(owner, alone ?? false, around, () => kindAt(at.current));
+  const poo = usePoo(owner, alone ?? false, around, (what) => emit("remember", { what }), () => kindAt(at.current));
   const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function halt() {

@@ -6,6 +6,9 @@ export default async function ({ page, see, picture }) {
     window.Notification = { get permission() { return said; }, requestPermission: async () => { window.asked = navigator.userActivation.isActive; return said = "granted"; } };
   });
   const press = (name) => page.getByRole("button", { name, exact: true }).click();
+  // To somebody who has never dropped one, he says who he is.
+  await page.goto("/drop?first=yes");
+  await see("Hi, Sam! I’m your poo. Give me a spin.");
   await page.goto("/drop");
   await see("To all 2 pals");
   await see("“💩 Sam dropped a good ol' poo. A classic.\u00a0💩”");
