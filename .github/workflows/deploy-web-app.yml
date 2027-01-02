@@ -1,0 +1,51 @@
+name: Deploy the web app
+
+# Every push to main that changes what app.poopalz.com is made from builds it and puts it there. It's apart from
+# deploy-workers.yml because it needs Swift, and a change to the server or the websites shouldn't wait for that.
+# Nothing goes out that somebody can't sign in to: web-app.yml tries that on the pull request, and this does again.
+on:
+  push:
+    branches: [main]
+    paths: [sites/app/**, Packages/PoopalzPages/**, Packages/PoopalzCore/Package.swift, Packages/PoopalzCore/Sources/PoopalzRules/**, pages/**, "!pages/android/**", "!pages/iphone/**", .github/workflows/deploy-web-app.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web-app
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy app.poopalz.com
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: { name: production, url: "https://app.poopalz.com" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: pages/swift.sh wasm
+      - run: sites/app/build.sh
+      - run: sites/app/signin.sh
+      - name: Deploy it
+        working-directory: sites/app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          echo "$GITHUB_SHA" > dist/version.txt
+          npx --yes wrangler@4 deploy
+      # A new address takes a few minutes to get its certificate.
+      - name: See this commit live
+        run: |
+          for try in {1..100}; do
+            if [[ "$(curl -fsS --max-time 10 "https://app.poopalz.com/version.txt?$GITHUB_RUN_ID-$try" || true)" == "$GITHUB_SHA" ]]; then
+              echo "app.poopalz.com: live at $(date -u +%T)Z" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::app.poopalz.com doesn't answer with $GITHUB_SHA"
+          exit 1
