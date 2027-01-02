@@ -430,12 +430,14 @@ public struct Show: Sendable {
         // Without a move to carry him over, he drops what he's doing to be the next one. If he's dizzy, the next one is too.
         if isNew, isStill, now < 2, phase == .on, me.doing.act != .home, me.doing.act != .tumble { start(.me, me.doing.act == .dizzy ? .dizzy : .home, t) }
         guard now != was, phase != .out, phase != .asleep else { return }
+        // A finger slowing it down is never quite steady, and that doesn't end it.
+        if now == 2, isReeling(.me, t) { return }
         if now >= 2, phase != .on { stop(t) }
         let pair = [Who.me, .guest].filter { one($0) != nil }
         if now >= 2 {
             drop(.visit, .idle)
             let act: Act = isWild ? .tumble : .run
-            for who in pair where one(who)?.doing.act != act && !(now == 2 && isReeling(who, t)) { start(who, act, t + (who == .me ? 0 : 0.13)) }
+            for who in pair where one(who)?.doing.act != act { start(who, act, t + (who == .me ? 0 : 0.13)) }
             if now >= 3, was < 3, t - shouted > 2.6 {
                 shouted = t
                 hush()
