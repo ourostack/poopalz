@@ -424,14 +424,15 @@ public struct Show: Sendable {
         if now > 0 { lastTouch = t }
         // Turned slowly, he's each kind as you reach it. Any quicker and he'd never get there. On his way in, that waits for him.
         if now >= 2 { settled = 0 } else if speed < 100, isNew || settled == 0 { settled = max(t, settled) } else if isNew { settled = 0 }
-        // Without a move to carry him over, he drops what he's doing to be the next one. Being dizzy still comes first.
-        if isNew, isStill, now < 2, phase == .on, me.doing.act != .home, me.doing.act != .tumble { start(.me, .home, t) }
+        // Without a move to carry him over, he drops what he's doing to be the next one. If he's dizzy, the next one is too.
+        if isNew, isStill, now < 2, phase == .on, me.doing.act != .home, me.doing.act != .tumble { start(.me, me.doing.act == .dizzy ? .dizzy : .home, t) }
         guard now != was, phase != .out, phase != .asleep else { return }
         if now >= 2, phase != .on { stop(t) }
         let pair = [Who.me, .guest].filter { one($0) != nil }
         if now >= 2 {
             drop(.visit, .idle)
-            let act: Act = now == 4 || was == 4 && now == 3 ? .tumble : .run
+            // Once he's tumbling he goes on until it's nearly stopped.
+            let act: Act = now == 4 || was == 4 || me.doing.act == .tumble ? .tumble : .run
             for who in pair where one(who)?.doing.act != act { start(who, act, t + (who == .me ? 0 : 0.13)) }
             if now >= 3, was < 3, t - shouted > 2.6 {
                 shouted = t
@@ -441,15 +442,18 @@ public struct Show: Sendable {
             }
             if now == 4 { shouted = t }
         }
-        if was == 4 && now < 4 || now <= 2 && me.doing.act == .tumble {
-            if now <= 2 { dizzy(t) }
-        } else if now < 2, was >= 2 {
+        guard now < 2 else { return }
+        if was == 4 || me.doing.act == .tumble {
+            dizzy(t)
+        } else if was >= 2 {
             for who in pair { start(who, .home, t + (who == .me ? 0 : 0.2)) }
         }
     }
 
     private mutating func dizzy(_ t: Double) {
         dizzyUntil = t + 2.3
+        // What was to end the last time would cut this one short.
+        drop(.dizzy)
         hush()
         say(t, pick("dizzy", Lines.dizzy), 1.4)
         (memory.wasSpun, toured) = (true, 0)
