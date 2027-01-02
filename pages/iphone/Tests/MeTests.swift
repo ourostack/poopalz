@@ -13,6 +13,10 @@ import XCTest
         picture(look)
         scroll(to: app.staticTexts["You noted blood recently."])
         picture("\(look)-flags")
+        // It's right under the report's bars, which say their counts only to a screen reader.
+        scroll(to: app.staticTexts["Poopalz helps you notice and nudges you to check. It doesn't diagnose anything."])
+        see(app.descendants(matching: .any)["Your usual: 0 hard, 11 middle, 0 loose"])
+        picture("\(look)-report")
         // The log it opens is the one that is here.
         press("Export my log")
         see(app.staticTexts["16 drops, with any Bristol types and things you noticed. Made on this device; you choose where it goes."])
