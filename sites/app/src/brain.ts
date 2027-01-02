@@ -2,6 +2,8 @@
 // takes this file's place.
 import { ConsoleStdout, File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
 import type { ComposedNode } from "@/lib/ouro/a2ui-core";
+import type { Draw } from "./draw";
+import { jobs } from "./lists";
 import { framed, unframed, type Packet } from "./packet";
 import code from "./PagesWeb.wasm?url";
 
@@ -10,11 +12,15 @@ interface Door {
   pages_room(count: number): number;
   pages_on(count: number): number;
   pages_reply(): number;
+  /** A part that draws at every frame has the same three, by a name of its own. */
+  [call: `${string}_room` | `${string}_on`]: (count: number) => number;
+  [call: `${string}_reply`]: () => number;
 }
 
 type Job =
   | { id: string; kind: "random"; input: { count: number } }
-  | { id: string; kind: "request"; input: { url: string; method: string; headers: Record<string, string>; body?: number } };
+  | { id: string; kind: "request"; input: { url: string; method: string; headers: Record<string, string>; body?: number } }
+  | { id: string; kind: `App.${string}`; input: unknown };
 
 export interface Page {
   tree: ComposedNode;
@@ -30,6 +36,7 @@ interface Reply extends Page {
 }
 
 export interface Brain {
+  draw: Draw;
   /** The page as it is now. The same object until something changes. */
   page(): Page;
   tell(message: Record<string, unknown>, bytes?: Uint8Array[]): Page;
@@ -55,7 +62,8 @@ export async function openBrain(link: string): Promise<Brain> {
     if (count < 0) throw new Error("The Swift brain couldn't read a message.");
     const answer = unframed(new Uint8Array(door.memory.buffer, door.pages_reply(), count));
     reply = JSON.parse(answer.json) as Reply;
-    for (const job of reply.jobs ?? []) void perform(job, answer).then(({ result, bytes }) => tell({ type: "answer", id: job.id, result }, bytes));
+    // Each answer has a turn of its own. One that came before the screen had drawn what this returns would be drawn over by it.
+    for (const job of reply.jobs ?? []) void perform(job, answer).then(({ result, bytes }) => setTimeout(() => tell({ type: "answer", id: job.id, result }, bytes)));
     clearTimeout(waking);
     // What's due within a minute comes on time. `look` finds the rest.
     const due = reply.wakeAt === undefined ? Infinity : reply.wakeAt - Date.now();
@@ -75,7 +83,17 @@ export async function openBrain(link: string): Promise<Brain> {
     if (document.visibilityState === "visible") tell({ type: "life", state: "foreground" });
   });
 
+  const draw: Draw = (name, message) => {
+    const bytes = new TextEncoder().encode(JSON.stringify(message));
+    const room = door[`${name}_room`](bytes.length);
+    new Uint8Array(door.memory.buffer, room, bytes.length).set(bytes);
+    const count = door[`${name}_on`](bytes.length);
+    if (count < 0) throw new Error(`The Swift behind ${name} couldn't read a message.`);
+    return unframed(new Uint8Array(door.memory.buffer, door[`${name}_reply`](), count));
+  };
+
   return {
+    draw,
     page: () => reply,
     tell,
     onPage: (heard) => {
@@ -85,17 +103,23 @@ export async function openBrain(link: string): Promise<Brain> {
   };
 }
 
-type Ended = { result: { value: unknown } | { error: "offline" | "timed-out" | "unsupported" }; bytes?: Uint8Array[] };
+export type Ended = { result: { value: unknown } | { error: "missing" | "damaged" | "locked" | "offline" | "refused" | "timed-out" | "cancelled" | "unsupported" }; bytes?: Uint8Array[] };
 
-async function perform(job: Job, { bytes }: Packet): Promise<Ended> {
+/**
+ * Does a job of a page's own in this browser. It's called before anything waits, because a browser only asks somebody
+ * something while it's still the press that wanted it.
+ */
+export type PageJob = (input: any, packet: Packet) => Promise<Ended>;
+
+async function perform(job: Job, packet: Packet): Promise<Ended> {
   if (job.kind === "random") return { result: { value: 0 }, bytes: [crypto.getRandomValues(new Uint8Array(job.input.count))] };
   // The pages can ask for more than this does yet.
-  if (job.kind !== "request") return { result: { error: "unsupported" } };
+  if (job.kind !== "request") return (await jobs[job.kind]?.(job.input, packet)) ?? { result: { error: "unsupported" } };
   const { url, method, headers, body } = job.input;
   try {
     const response = await fetch(url, {
       method, headers, signal: AbortSignal.timeout(30_000),
-      ...(body === undefined ? {} : { body: bytes[body] as Uint8Array<ArrayBuffer> }),
+      ...(body === undefined ? {} : { body: packet.bytes[body] as Uint8Array<ArrayBuffer> }),
     });
     const back = new Uint8Array(await response.arrayBuffer());
     return { result: { value: { status: response.status, headers: Object.fromEntries(response.headers), body: 0 } }, bytes: [back] };

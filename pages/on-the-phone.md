@@ -2,10 +2,10 @@
 
 When the shared pages take over from the app in [`Poopalz`](../Poopalz), nobody may lose anything ([#618](https://github.com/ourostack/poopalz/issues/618)). This is everything they have to find, under the name it has now. If you change what the app keeps, change this too: `KeptOnThePhoneTests` fails when a `poopalz.` setting isn't here. Nothing checks new files or Keychain items, so add those by hand.
 
-"Shared pages" says whether [`OuroApp`](https://github.com/ourostack/ouro-ui-apple/tree/main/Sources/OuroApp), which runs them on an iPhone, can open a thing as it is.
+"Shared pages" says whether [`OuroApp`](https://github.com/ourostack/ouro-ui-apple/tree/main/Sources/OuroApp), which runs them on an iPhone, can open a thing as it is, delete it and, for a file, find it by listing its folder.
 
 - **Yes:** the bytes, under their own name. The rules for what's in them are still in `PoopalzCore`.
-- **No:** it can't reach it.
+- **Once told where:** the same, after the app has said where the thing is when it makes its store. `SavedSetsBothWaysTests` shows how.
 
 A date is written in one of two ways, except in `diagnostics.json`. **Text dates** are UTC with exactly three decimals, such as `2026-12-22T14:05:09.120Z` (`JSONEncoder.poopalz`). **Number dates** are seconds since 1 January 2001, UTC (a plain `JSONEncoder`).
 
@@ -16,12 +16,12 @@ All in `Library/Application Support/Poopalz/`. The folder is marked to stay out 
 | Name | What it is | Format | Read by | Shared pages |
 | --- | --- | --- | --- | --- |
 | `gut-log.json` | The private log of the account in `poopalz.logOwner`, the first to sign in here. Before anybody has, nobody's. | `GutLog`, as in [LOG-FORMAT.md](../api/LOG-FORMAT.md#the-log), text dates | `SavedLog`, `GutLogFile` | Yes |
-| `gut-log-<account id>.json` | Everybody else's log. **The owner of `gut-log.json` can have one too:** builds up to 27 could leave their log here, and today's app joins the two when they sign in. | The same | The same. It finds them by listing the folder. | Yes, if the account is known. It can't list the folder. |
+| `gut-log-<account id>.json` | Everybody else's log. **The owner of `gut-log.json` can have one too:** builds up to 27 could leave their log here, and today's app joins the two when they sign in. | The same | The same. It finds them by listing the folder. | Yes |
 | `loose-gut-log.json` | Poos logged while nobody was signed in, once `gut-log.json` was somebody's | The same | The same | Yes |
-| `<any of those>.damaged-<UUID>` | A log that couldn't be read, moved aside so it's never written over | Whatever was there | Nothing reads it. It goes when its log is deleted. | No: it can't list the folder |
-| `outbox-<account id>.json` | Drops one account hasn't sent yet | `Outbox`: `items` of `OutboxDrop`, text dates | `OutboxFile`. It finds them by listing the folder. | Yes, if the account is known |
+| `<any of those>.damaged-<UUID>` | A log that couldn't be read, moved aside so it's never written over | Whatever was there | Nothing reads it. It goes when its log is deleted. | Yes. They have to delete it with its log too. |
+| `outbox-<account id>.json` | Drops one account hasn't sent yet | `Outbox`: `items` of `OutboxDrop`, text dates | `OutboxFile`. It finds them by listing the folder. | Yes |
 | `outbox.json` | The same for nobody yet, or from a build that kept one for the whole phone. It joins the next person's. | The same | `OutboxFile` | Yes |
-| `pictures/<log entry id>.jpg` | The private picture of one poo, at most 1600 pixels on its longest side. iOS keeps it locked while the phone is. | JPEG | `PrivatePictures` | Yes, but a picture it saves is open after the first unlock, which is weaker |
+| `pictures/<log entry id>.jpg` | The private picture of one poo, at most 1600 pixels on its longest side. iOS keeps it locked while the phone is. | JPEG | `PrivatePictures` | Once told to lock them: `protectFiles(in: "pictures")`. Without it, one they save is open after the first unlock, which is weaker. |
 | `diagnostics.json` | Up to 50 crash and hang reports that haven't been sent | A list of `DiagnosticsReport`, from app-services. Its times are text without decimals, such as `2026-12-22T14:05:09Z`. | `Telemetry` | Yes |
 
 The export for a doctor is made in `tmp/export/` and isn't needed again.
@@ -31,14 +31,14 @@ The export for a doctor is made in `tmp/export/` and isn't needed again.
 | Service | Account | What it is | Kept where | Read by | Shared pages |
 | --- | --- | --- | --- | --- | --- |
 | `com.poopalz.app` | `api-token` | What says who you are to our server, as UTF-8 text | This phone only | `KeychainTokenStore` | Yes |
-| `com.poopalz.app.log-key` | `<account id>.<key id>` | The key to a backed-up log: 32 bytes | iCloud Keychain, so a new phone gets it | `LogBackup` | No: one service for each app, and nothing from iCloud Keychain |
-| `com.poopalz.app.log-key` | `<account id>.bowl.<key id>` | The private key that opens what an inner-bowl pal shows you: 32 bytes | iCloud Keychain | `InnerBowl` | No, the same |
+| `com.poopalz.app.log-key` | `<account id>.<key id>` | The key to a backed-up log: 32 bytes | iCloud Keychain, so a new phone gets it | `LogBackup` | Once told where: `keepKeys(startingWith: "log-key/", inService: "com.poopalz.app.log-key", synced: true)`. The shared pages then call it `log-key/<account id>.<key id>`. |
+| `com.poopalz.app.log-key` | `<account id>.bowl.<key id>` | The private key that opens what an inner-bowl pal shows you: 32 bytes | iCloud Keychain | `InnerBowl` | Once told where, the same |
 
 All three can be read after the first unlock. **Losing a log key can lose the log for good:** with a new phone and no key, the backup can't be opened.
 
 ## Settings
 
-In the app's own `UserDefaults`. **The shared pages can't open any of these:** `OuroApp` keeps its settings in files of its own. A setting named "for each account" ends in a dot and the account's id. Where nobody has signed in yet, some end in just the dot.
+In the app's own `UserDefaults`. The shared pages can open them once told where, with `keepSettingsInUserDefaults()`. **Without it they find none of these**, because `OuroApp` keeps its settings in files of its own. A setting named "for each account" ends in a dot and the account's id. Where nobody has signed in yet, some end in just the dot.
 
 ### Whose things these are
 
@@ -94,8 +94,7 @@ Lose one of these and something a person did, such as deleting a drop, never hap
 | `poopalz.whereStopSeen` | The stop they've been told about: the date in `poopalz.whereStopped` when they saw it | Account id to date |
 | `poopalz.zones.<account id>` | The time zones the phone has been in, for the "pooping?" ask | JSON as data, number dates: list of `zone` and `since` |
 | `poopalz.pushAsked`, `poopalz.pushAskedAtDrop` | We've asked about notifications | Yes or no |
-| `poopalz.telemetryOff` | They turned our counts off. **Losing it would count somebody who said no.** | Yes or no |
-| `poopalz.toldAboutPostHog` | They've been told how we count | Yes or no |
+| `poopalz.countingOff` | They turned our counts and crash reports off. **Losing it would count somebody who said no.** | Yes or no |
 | `poopalz.lidOpened` | They've opened the lid on a Duo's cover | Yes or no |
 
 ### The "pooping?" ask
@@ -130,7 +129,7 @@ Lose one of these and something a person did, such as deleting a drop, never hap
 | Notifications from pals that are still on the phone | Each carries `kind`, `dropId`, `liveDropId` and `invite`, as `PushRoute` reads them | A tap has to open the same place |
 | Reacting from a notification | Category `drop`, with four buttons, each named by its emoji | The same category and names, or the buttons on one that's already there do nothing |
 | The notice that a reaction from a notification didn't go | A notification named by the drop's id | A tap on one from before has to open the drop |
-| The home-screen widget and the control | Kinds `drop` and `drop.control`, in `com.poopalz.app.widget`. They keep nothing. | The same kinds, or people's widgets go blank. The widget opens `poopalz://drop`, or `poopalz://drop/<kind>` from its buttons (`goodOl`, `perfect`, `coffee`, `gassy`). The control runs `OpenWheelIntent`. |
+| The home-screen widget and the control | Kinds `drop` and `drop.control`, in `com.poopalz.app.widget`. They keep nothing. | The same kinds, or people's widgets go blank. The widget opens `poopalz://drop`, or `poopalz://drop/<kind>` from its buttons (`goodOl`, `perfect`, `coffee`, `gassy`). The shared page takes the kind as `/drop?kind=<kind>`. The control runs `OpenWheelIntent`. |
 | Siri and Shortcuts | The intents in [`DropIntents.swift`](../Poopalz/App/DropIntents.swift) and `OpenWheelIntent` | The same names and settings, or people's own shortcuts stop working |
 
 There's no app group: nothing is shared with the widget.

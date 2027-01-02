@@ -19,8 +19,7 @@ public class PoopingAskTest {
     }
 
     private void press(String label) {
-        see(label);
-        phone.findObject(By.text(label)).click();
+        Press.on(phone, By.text(label), () -> see(label));
     }
 
     private void picture(String name) throws Exception {
@@ -33,7 +32,7 @@ public class PoopingAskTest {
     public void itSaysWhyItsOnlyOnIPhone() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -a android.intent.action.VIEW -d poopalz-pages://open/pooping com.poopalz.pages");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/pooping com.poopalz.pages");
             see("pooping?");
             see("Only on iPhone");
             see("Here, Poopalz can’t do that without seeing which apps you use, so it doesn’t ask.");
@@ -41,7 +40,7 @@ public class PoopingAskTest {
             press("Back");
             assertTrue("Back stayed on the page", phone.wait(Until.gone(By.text("Only on iPhone")), 30_000));
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }

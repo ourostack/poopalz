@@ -19,8 +19,7 @@ public class ToiletTest {
     }
 
     private void press(String label) {
-        see(label);
-        phone.findObject(By.text(label)).click();
+        Press.on(phone, By.text(label), () -> see(label));
     }
 
     private void picture(String name) throws Exception {
@@ -33,7 +32,7 @@ public class ToiletTest {
     public void aReactionChangesTheRow() throws Exception {
         for (String look : new String[] {"light", "dark"}) {
             phone.executeShellCommand("cmd uimode night " + (look.equals("dark") ? "yes" : "no"));
-            phone.executeShellCommand("am start -W -n com.poopalz.pages/.PagesActivity");
+            App.start(phone, "-a android.intent.action.VIEW -d poopalz-pages://open/toilet com.poopalz.pages");
             see("dropped a stanky one · 6 minutes ago");
             see("“Open a window. Open them all.”");
             see("🙌 Maya");
@@ -43,8 +42,12 @@ public class ToiletTest {
             picture(look + "-reacted");
             press("Take back 🙌");
             see("🙌 Maya");
+            press("Me too!");
+            press("Never mind");
+            Press.on(phone, By.desc("Barge in on Felix"), () -> assertTrue("never saw Barge in", phone.wait(Until.hasObject(By.desc("Barge in on Felix")), 30_000)));
+            see("Felix's loo");
             // The app counts a start soon after the last as a bad one, and won't open after two, so the next is a new install.
-            phone.executeShellCommand("pm clear com.poopalz.pages");
+            App.clear(phone);
         }
     }
 }

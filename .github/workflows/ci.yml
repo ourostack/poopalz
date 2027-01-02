@@ -14,7 +14,7 @@ on:
       pictures: { description: "Screens to keep as small pictures, by the start of their names, like picture|review", type: string, default: "" }
 
 # GitHub hands out Macs per repository and label, roughly oldest first, so main has macos-26 to itself and every other run asks for
-# macos-latest, the same image: main then doesn't wait behind pull requests.
+# macos-latest, the same image: main then doesn't wait behind pull requests. A pull request that fixes a red main asks for main's.
 
 permissions:
   contents: read
@@ -29,17 +29,30 @@ jobs:
   # If this fails, everything runs.
   untested:
     name: Is this app untested?
-    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: { contents: read, actions: read }
+    permissions: { contents: read, actions: read, issues: read, pull-requests: read }
     outputs:
+      mac-line: ${{ steps.line.outputs.mac }}
       phones: ${{ steps.ask.outputs.phones }}
       tour: ${{ steps.ask.outputs.tour }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - id: line
+        # A fix for a red main gets its Mac from main's line. Whatever goes wrong here, it just waits in the usual one.
+        # https://github.com/ourostack/.github/tree/main/tools/mac-line
+        name: Is this a fix for a red main?
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H 'Accept: application/vnd.github.raw' repos/ourostack/.github/contents/tools/mac-line/mac-line.mjs > "$RUNNER_TEMP/mac-line.mjs"
+          echo "mac=$(node "$RUNNER_TEMP/mac-line.mjs" macos-26)" >> "$GITHUB_OUTPUT"
       - id: ask
+        if: github.event_name != 'workflow_dispatch' # A run by hand does everything.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -56,7 +69,7 @@ jobs:
     name: PoopalzCore
     needs: untested
     if: ${{ !cancelled() && needs.untested.outputs.phones != 'no' }}
-    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || needs.untested.outputs.mac-line || 'macos-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -69,8 +82,8 @@ jobs:
     name: App tests (simulator)
     needs: untested
     if: ${{ !cancelled() && needs.untested.outputs.phones != 'no' }}
-    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || 'macos-latest' }}
-    timeout-minutes: 130 # The tests take 50 to 60, and get a second go when the simulator fails.
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'macos-26' || needs.untested.outputs.mac-line || 'macos-latest' }}
+    timeout-minutes: 130 # The tests take 50 to 60, and what hasn't passed gets a second go when the simulator fails.
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/select-xcode
@@ -87,25 +100,38 @@ jobs:
           PHONE: ${{ inputs.phone || 'iPhone' }}
         run: |
           set -euo pipefail
-          udid="$(xcrun simctl list devices available -j | python3 -c '
+          # Ouro UI's script makes a new iPhone of this kind without the jobs of its first day, such as indexing and widgets:
+          # they overload the runner's 3 cores (ouro-ui-apple#560). It writes the phone's UDID to $GITHUB_ENV.
+          OURO_SIM_DEVICE="$(xcrun simctl list devices available -j | python3 -c '
           import json,os,sys
           d=json.load(sys.stdin)["devices"]
           rt=sorted([k for k in d if "iOS" in k], key=lambda k: [int(x) for x in k.split("iOS-")[-1].split("-")])
           for k in reversed(rt):
               for dev in d[k]:
-                  if dev["name"].startswith("iPhone") and os.environ["PHONE"] in dev["name"]: print(dev["udid"]); sys.exit()
+                  if dev["name"].startswith("iPhone") and os.environ["PHONE"] in dev["name"]: print(dev["name"]); sys.exit()
           ')"
-          xcrun simctl boot "$udid"
-          echo "SIM=$udid" >> "$GITHUB_ENV"
+          [ -n "$OURO_SIM_DEVICE" ] || { echo "::error::No iPhone here has $PHONE in its name."; exit 1; }
+          export OURO_SIM_DEVICE
+          echo "OURO_SIM_DEVICE=$OURO_SIM_DEVICE" >> "$GITHUB_ENV"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/ci-simulator.py" \
+            https://raw.githubusercontent.com/ourostack/ouro-ui-apple/main/scripts/ci-simulator.py
+          python3 -I "$RUNNER_TEMP/ci-simulator.py" start app-tests --no-first-boot-jobs
+      - name: Build
+        # Signed for this Mac only: iOS refuses every background send from an unsigned app (#365).
+        run: |
+          xcodebuild build-for-testing -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$UDID" \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+      - name: Wait for the simulator
+        timeout-minutes: 24
+        run: python3 -I "$RUNNER_TEMP/ci-simulator.py" wait app-tests 300 --no-first-boot-jobs
       - name: Test
         run: |
           set -uo pipefail
           mkdir -p build
           tests() {
-            xcrun simctl bootstatus "$SIM" -b > /dev/null
-            # Signed for this Mac only: iOS refuses every background send from an unsigned app (#365).
-            xcodebuild test -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$SIM" \
-              -resultBundlePath build/Test.xcresult CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
+            xcrun simctl bootstatus "$UDID" -b > /dev/null
+            xcodebuild test-without-building -quiet -project Poopalz.xcodeproj -scheme Poopalz -destination "id=$UDID" \
+              -resultBundlePath build/Test.xcresult "$@" CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$RUNNER_TEMP/test.log"
           }
           # -quiet names a failed test but not the line or the reason, so they're read from the results.
           why() {
@@ -120,14 +146,19 @@ jobs:
           xcrun xcresulttool get test-results summary --path build/Test.xcresult | jq -r '.testFailures[]? |
             "\(.targetName): error: -[\(.testIdentifierString)] : \(.failureText)"' >> "$RUNNER_TEMP/test.log"
           # Ouro UI's script, at a fixed commit, says whether only the machine failed, such as a simulator that never
-          # loaded its test runner (#124). Then the simulator is rebooted and the tests get one more go.
+          # loaded its test runner (#124). Then the simulator is rebooted and the tests get one more go, without the UI tests
+          # that passed: all of them again never fitted in the job's time, so main failed for the simulator's fault (#568).
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/ci-ui-infra.sh" \
             https://raw.githubusercontent.com/ourostack/ouro-ui-apple/5bfb4e05881f8ec1ab8022c6c400bdea902a892b/scripts/ci-ui-infra.sh
           cause="$(sh "$RUNNER_TEMP/ci-ui-infra.sh" "$RUNNER_TEMP/test.log" build/Test.xcresult)" || exit 1
-          echo "::warning title=Infrastructure retry::$cause. Rebooting the simulator and running the tests once more."
-          mv build/Test.xcresult "$RUNNER_TEMP/first.xcresult"
-          xcrun simctl shutdown "$SIM" || true
-          tests && exit
+          echo "::warning title=Infrastructure retry::$cause. Rebooting the simulator and running what hasn't passed once more."
+          mv build/Test.xcresult build/First.xcresult
+          while IFS= read -r passed; do set -- "$@" "-skip-testing:$passed"; done < <(
+            xcrun xcresulttool get test-results tests --path build/First.xcresult | jq -r '.. | objects
+              | select(.nodeType? == "UI test bundle") | .name as $bundle | .. | objects
+              | select(.nodeType? == "Test Case" and .result? == "Passed") | "\($bundle)/\(.nodeIdentifier | rtrimstr("()"))"')
+          xcrun simctl shutdown "$UDID" || true
+          tests "$@" && exit
           why
           exit 1
       # The whole results are hundreds of megabytes, too much to fetch just to look at a screen.
@@ -136,12 +167,15 @@ jobs:
         env:
           WANTED: ${{ inputs.pictures }}
         run: |
-          mkdir -p build/all build/pictures
-          xcrun xcresulttool export attachments --path build/Test.xcresult --output-path build/all
-          jq -r --arg wanted "^($WANTED)" '.[].attachments[] | (.suggestedHumanReadableName | sub("_[0-9]+_[0-9A-F-]+\\.png$"; "")) as $name
-            | select((.exportedFileName | endswith(".png")) and ($name | test($wanted))) | "\(.exportedFileName) \($name)"' build/all/manifest.json |
-          while read -r file name; do
-            sips -s format jpeg -s formatOptions 80 --resampleWidth 800 "build/all/$file" --out "build/pictures/$name.jpg" > /dev/null
+          mkdir -p build/pictures
+          for results in build/*.xcresult; do # two, after a second go
+            all="$RUNNER_TEMP/all-$(basename "$results")"
+            xcrun xcresulttool export attachments --path "$results" --output-path "$all"
+            jq -r --arg wanted "^($WANTED)" '.[].attachments[] | (.suggestedHumanReadableName | sub("_[0-9]+_[0-9A-F-]+\\.png$"; "")) as $name
+              | select((.exportedFileName | endswith(".png")) and ($name | test($wanted))) | "\(.exportedFileName) \($name)"' "$all/manifest.json" |
+            while read -r file name; do
+              sips -s format jpeg -s formatOptions 80 --resampleWidth 800 "$all/$file" --out "build/pictures/$name.jpg" > /dev/null
+            done
           done
           ls -l build/pictures
       - uses: actions/upload-artifact@v4
@@ -151,6 +185,20 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: test-results, path: build/Test.xcresult, retention-days: 7 }
+      # A second go has only what hadn't passed, so the rest of the screenshots are in the first.
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('build/First.xcresult/Info.plist') != ''
+        with: { name: test-results-first-go, path: build/First.xcresult, retention-days: 7 }
+
+  # Two people's first run on two iPhones. A pull request can merge without it, so it asks for a Mac only after the two
+  # required checks above: in the same line, it kept other pull requests' required checks waiting (#579). It runs when those were
+  # left out too, because a change to only the server can break it, and it decides for itself whether the change matters to it.
+  two-phones:
+    name: Two phones
+    permissions: { contents: read, issues: write, pull-requests: read } # a walk that fails after the merge opens an issue
+    needs: [core, app]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    uses: ./.github/workflows/two-phones.yml
 
   # Ouro Feel's tests on the whole iPhone lineup, largest to smallest: Ouro UI's shared workflow builds once and tests on
   # each phone. The iPhone Duo is the Duo tour's (duo-tour.yml). A pull request gets them on one phone, in the app job, and
@@ -163,6 +211,7 @@ jobs:
     uses: ourostack/ouro-ui-apple/.github/workflows/feel-phones.yml@main
     with:
       name: Poopalz
+      runner: ${{ needs.untested.outputs.mac-line }}
       project: Poopalz.xcodeproj
       scheme: Poopalz
       only-testing: PoopalzUITests/FeelUITests PoopalzUITests/DuoUITests/testAddAPalCoversNothing

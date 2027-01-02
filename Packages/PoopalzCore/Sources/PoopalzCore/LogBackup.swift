@@ -265,7 +265,13 @@ public final class LogBackup {
         do {
             let remote = try await api.backedUpLog()
             guard turnedOn == timesTurnedOn[accountID] else { return }
-            if let remote { try await api.deleteBackedUpLog(version: remote.version) }
+            if let remote {
+                // Written down before it's deleted, since the answer can get lost. Gone after this means it was stopped.
+                var memory = memory(accountID)
+                (memory.version, memory.deleting) = (remote.version, nil)
+                remember(memory, accountID)
+                try await api.deleteBackedUpLog(version: remote.version)
+            }
         } catch {
             guard turnedOn == timesTurnedOn[accountID] else { return }
             throw error

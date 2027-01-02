@@ -2,7 +2,7 @@
 import CoreText
 import Foundation
 import Testing
-@testable import PoopalzCore
+@testable import PoopalzRules
 
 /// Whose the visitor is and since when, measured in the font it's drawn in.
 struct ShowLabelTests {

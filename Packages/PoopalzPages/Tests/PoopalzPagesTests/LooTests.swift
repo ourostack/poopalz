@@ -8,7 +8,11 @@ import Testing
 
     @Test func aFullOneSaysWhosHereFromTheStart() throws {
         var loo = Loo(given: .nothing, now: now)
-        #expect(faces(loo) == ["🔥 You", "☕️ Maya", "👀 Felix", "👀 Priya 💤", "💩 Maya's pal"])
+        #expect(faces(loo) == ["🔥 You", "☕️ Maya", "👀 Felix", "👀 Priya", "💩 Maya's pal"])
+        #expect(list("initials", loo) == ["S", "M", "F", "P", ""])
+        #expect(list("hues", loo) == ["1", "2", "3", "4", "5"])
+        #expect(list("seats", loo) == ["0", "1", "2", "3", "4"] && list("asleep", loo) == ["3"])
+        #expect(here(loo).props["label"] == "Here: you, Maya, having a coffee one, Felix, Priya, phone away, and Maya's pal")
         #expect(said(loo, after: 0) == ["TRIPLE POOP!", "Maya and 2 others are in here with you", "Some names are hidden. Only your pals see your name."])
         #expect(loo.nextChange(after: now) == now + 4)
         #expect(Array(said(loo, after: 4)[...1]) == ["Maya and 2 others are in here with you", "3 pooping, 1 watching"])
@@ -43,15 +47,38 @@ import Testing
         #expect(buttons(loo) == ["It's happening!", "False alarm"])
     }
 
-    @Test func aCrowdIsCounted() {
-        let crowd = (1...9).map { person($0, "Pal \($0)", poo: false) }
-        let loo = Loo(given: .fields(["kind": "baby", "people": .list(crowd)]), now: now)
-        #expect(faces(loo).count == 8)
-        #expect(faces(loo).last == "+3")
+    @Test func initialsAreOfTheFirstNameAndTheLast() {
+        let people = [person(1, "ana maria  de souza"), person(2, "Élodie"), person(3, " ")]
+        let loo = Loo(given: .fields(["kind": "baby", "name": "Sam Lee", "people": .list(people)]), now: now)
+        #expect(list("initials", loo) == ["SL", "AS", "É", ""])
+        // Without your name there's nothing to take them from.
+        #expect(list("initials", Loo(given: .fields(["kind": "baby"]), now: now)) == [""])
+    }
+
+    @Test func aLinkMakesUpACrowd() {
+        var loo = Loo(given: .nothing, now: now)
+        _ = loo.hear(Event(id: "loo", name: "shown", value: .fields(["people": "12"])), now: now)
+        #expect(faces(loo).count == 12 && faces(loo)[0] == "🔥 You")
+        #expect(here(loo).props["label"] == "Here: you, Maya, having a coffee one, Felix, Priya, phone away, 4 of Felix's pals, Maya's pal, and 3 others")
+        #expect(said(loo, after: 0).prefix(2) == ["SEVEN ON THE THRONE!", "Maya and 9 others are in here with you"])
+        // Coming back to the app says "shown" again, without it.
+        _ = loo.hear(Event(id: "loo", name: "shown"), now: now)
+        #expect(faces(loo).count == 12)
     }
 
     @Test func oneFromANewerAppIsAGoodOne() {
         #expect(faces(Loo(given: .fields(["kind": "sparkly", "pals": .number(2)]), now: now)) == ["💩 You"])
+    }
+
+    @Test func whatGoesInTheLooIsSaid() {
+        var loo = Loo(given: .nothing, now: now)
+        _ = loo.takeSay()
+        _ = loo.hear(Event(id: "loo-throwing", name: "scored", value: .fields(["count": .number(3)])), now: now + 6)
+        #expect(loo.takeSay() == "3 in the loo" && said(loo, after: 6)[0] == "Maya and 2 others are in here with you")
+        _ = loo.hear(Event(id: "loo-throwing", name: "full", value: .fields(["count": .number(25)])), now: now + 7)
+        #expect(loo.takeSay() == "25 in the loo!")
+        #expect(said(loo, after: 8) == ["25 in the loo! 🚽"] + said(loo, after: 6).dropFirst())
+        #expect(said(loo, after: 11.1) == said(Loo(given: .nothing, now: now), after: 11.1))
     }
 
     @Test func aPressMeantForTheButtonBeforeDoesNothing() {
@@ -65,6 +92,8 @@ import Testing
     }
 
     @Test func nobodyIsThereUntilTheyAre() {
+        let all = Loo(given: .fields(["kind": "baby", "pals": .number(-1)]), now: now)
+        #expect(said(all, after: 0) == ["Dropped! 👶", "Sent to your pals."])
         let told = Loo(given: .fields(["kind": "baby", "pals": .number(1)]), now: now)
         #expect(said(told, after: 0) == ["Dropped! 👶", "Sent to 1 pal."])
         #expect(said(told, after: 5) == ["Just you and your poo", "If a pal pops in, you'll see their name up there."])
@@ -114,7 +143,9 @@ import Testing
     private func press(_ loo: inout Loo, _ id: String, after seconds: Double) { _ = loo.hear(Event(id: id, name: "press"), now: now + seconds) }
 
     private func said(_ loo: Loo, after seconds: Double) -> [String] { words(in: "loo-said", loo.page(now: now + seconds)) }
-    private func faces(_ loo: Loo) -> [String] { words(in: "loo-here", loo.page(now: now)) }
+    private func here(_ loo: Loo) -> Node { loo.page(now: now).children.first { $0.id == "loo-here" }! }
+    private func list(_ name: String, _ loo: Loo) -> [String] { if case .list(let all)? = here(loo).props[name] { all } else { [] } }
+    private func faces(_ loo: Loo) -> [String] { zip(list("marks", loo), list("names", loo)).map { "\($0) \($1)" } }
     private func buttons(_ loo: Loo) -> [String] { words(in: "loo-buttons", loo.page(now: now)) }
 
     private func person(_ seat: Int, _ name: String, poo: Bool = true, kind: Value = .nothing) -> Value {

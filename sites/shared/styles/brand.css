@@ -31,7 +31,7 @@
   --text-base: 1.125rem;
   color-scheme: light;
 }
-/* The app's own dark colours (Poopalz/Design/Palette.swift). /brand stays light: it shows colours as they are. */
+/* The app's own dark colours (Poopalz/Borrowed/Palette.swift). /brand stays light: it shows colours as they are. */
 @media (prefers-color-scheme: dark) {
   :root:where(:not(.light)) {
     --background: #1e140e;

@@ -1,15 +1,17 @@
 import XCTest
 
 @MainActor final class ToiletTests: XCTestCase {
-    private let app = XCUIApplication()
+    private let app = XCUIApplication.fresh()
     /// "light" or "dark". press.sh sets the simulator to it first, because XCUIDevice's own switch did nothing there.
     private let look = ProcessInfo.processInfo.environment["LOOK"] ?? "light"
 
     func testAReactionChangesTheRow() {
         continueAfterFailure = false
         app.launch()
+        app.open(URL(string: "poopalz-pages://open/toilet")!)
         see(app.staticTexts["🙌 Maya"])
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "dropped a stanky one · [67] minutes ago")).firstMatch.exists)
+        // The iPhone kit says a row's title and the line under it as one.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Felix.*dropped a stanky one · [67] minutes ago")).firstMatch.exists)
         see(app.staticTexts["“Open a window. Open them all.”"])
         picture(look)
         press("React 🙌")
@@ -17,6 +19,11 @@ import XCTest
         picture("\(look)-reacted")
         press("Take back 🙌")
         see(app.staticTexts["🙌 Maya"])
+        see(app.buttons["Me too!"].firstMatch)
+        app.buttons["Me too!"].firstMatch.tap()
+        press("Never mind")
+        press("Barge in on Felix")
+        see(app.staticTexts["Felix's loo"])
     }
 
     private func see(_ element: XCUIElement) {

@@ -4,7 +4,7 @@ import type { Env } from "./env";
 import { sendFcm } from "./fcm";
 import type { PushKeys } from "./lock";
 import { sendWeb } from "./webpush";
-import lines from "../../Packages/PoopalzCore/Sources/PoopalzCore/Resources/lines.json";
+import lines from "../../Packages/PoopalzCore/Sources/PoopalzRules/lines.json";
 import { DROP_EMOJI, type PooType } from "./types";
 
 /** What pals get: a few silly lines per poo type, in the spirit of the 2016 app. The app shows the same file's before you send. */

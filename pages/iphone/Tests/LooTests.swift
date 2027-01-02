@@ -1,7 +1,7 @@
 import XCTest
 
 @MainActor final class LooTests: XCTestCase {
-    private let app = XCUIApplication()
+    private let app = XCUIApplication.fresh()
     /// "light" or "dark". press.sh sets the simulator to it first, because XCUIDevice's own switch did nothing there.
     private let look = ProcessInfo.processInfo.environment["LOOK"] ?? "light"
 
@@ -10,15 +10,38 @@ import XCTest
         app.open(URL(string: "poopalz-pages://open/loo")!)
         see(app.staticTexts["Maya and 2 others are in here with you"])
         see(app.staticTexts["3 pooping, 1 watching"])
-        see(app.staticTexts["☕️ Maya"])
+        seeFaces("Here: you, Maya, having a coffee one, Felix, Priya, phone away, and Maya's pal")
+        let throwing = app.buttons["Chuck one"]
+        see(throwing)
+        // What rained down has come to rest.
+        waits(for: "value == '9 on the screen'", of: throwing)
+        // High up, where nothing lies that it could grab. By the fifth, one has gone in.
+        for _ in 0..<5 {
+            throwing.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.05)).tap()
+            Thread.sleep(forTimeInterval: 2)
+        }
+        waits(for: "value == '13 on the screen, 1 in the loo'", of: throwing)
         picture(look)
         press("Flush 🚽")
-        // It says so for a moment, and closes by itself.
-        see(app.staticTexts["🙌 Maya"])
+        // Then it closes by itself, to first run, whose text field waits for ouro-ui-apple#949.
+        see(app.staticTexts["Flushed! 🚽"])
+        app.open(URL(string: "poopalz-pages://open/loo?people=12")!)
+        seeFaces("Here: you, Maya, having a coffee one, Felix, Priya, phone away, 4 of Felix's pals, Maya's pal, and 3 others")
+        picture("\(look)-crowd")
+    }
+
+    /// The whole row in one line. A label this long can't be asked for by name.
+    private func seeFaces(_ line: String) {
+        see(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", line)).firstMatch)
     }
 
     private func see(_ element: XCUIElement) {
         XCTAssertTrue(element.waitForExistence(timeout: 30), "never saw \(element)")
+    }
+
+    private func waits(for what: String, of element: XCUIElement) {
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: what), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: 30), .completed, "\(element.value ?? "nothing") isn't \(what)")
     }
 
     private func press(_ label: String) {

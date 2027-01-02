@@ -2,6 +2,8 @@ import AccountKit
 import AppProofKit
 import Foundation
 import Observation
+import struct OuroHX.OuroActionReport
+import enum OuroHX.OuroReports
 import OuroIdeas
 import PoopalzCore
 import SwiftUI
@@ -77,17 +79,7 @@ final class AppModel {
         var unsaid: Bool?
     }
 
-    /// Someone you invited, and how far they've got.
-    struct Invited: Identifiable, Equatable {
-        enum Status: Equatable { case sent(Date), opened, here, pals }
-        /// The invite's code, or "@handle" for someone you asked by handle.
-        var id: String
-        var name: String
-        var status: Status
-        /// The invite, when there's one to take back.
-        var invite: Invite?
-        var nudgedAt: Date?
-    }
+    typealias Invited = InvitedPerson
 
     enum OnboardingStep: Equatable { case hello, signIn, profile, duo, notifications }
 
@@ -306,14 +298,14 @@ final class AppModel {
             // A drop of your own that everybody reacted to, with the longest name there can be.
             if UserDefaults.standard.bool(forKey: "PoopalzReactions") {
                 let names = [("Felix", "🙌"), ("Bartholomew Featherstone", "🙌"), ("Maya", "🙌"), ("Dana", "🙌"), ("Theo", "🔥"), ("Oren", "😂")]
-                seed.feed.insert(FeedItem(id: "d0", from: PersonRef(id: "me", name: "Ari"), type: .explosive, at: .now, mine: true, reactions: names.map {
+                seed.feed.insert(FeedItem(id: "d0", from: PersonRef(id: "me", name: "Robin"), type: .explosive, at: .now, mine: true, reactions: names.map {
                     Reaction(from: PersonRef(id: "pal-\($0.0)", name: $0.0), emoji: Chosen($0.1), at: .now)
                 }), at: 0)
             }
             // Felix reacted to your last one while you were away.
             if UserDefaults.standard.bool(forKey: "PoopalzEarlier") {
                 defaults.set(Date.distantPast, forKey: Keys.sawReactions)
-                seed.feed.append(FeedItem(id: "d9", from: PersonRef(id: "me", name: "Ari"), type: .coffee, at: .now - 4 * 3600, mine: true, reactions: [Reaction(from: PersonRef(id: "pal-felix", name: "Felix"), emoji: "😂", at: .now - 600)]))
+                seed.feed.append(FeedItem(id: "d9", from: PersonRef(id: "me", name: "Robin"), type: .coffee, at: .now - 4 * 3600, mine: true, reactions: [Reaction(from: PersonRef(id: "pal-felix", name: "Felix"), emoji: "😂", at: .now - 600)]))
             }
             if config.seedInvites {
                 let soon = Date().addingTimeInterval(-3 * 3600)
@@ -381,7 +373,7 @@ final class AppModel {
                         defaults.set(true, forKey: Keys.pushAskedAtDrop)
                     }
                     model.proof = "fake-proof"
-                    let joining = Task { try? await model.createAccount(name: "Ari", handle: "poopalz_ari") }
+                    let joining = Task { try? await model.createAccount(name: "Robin", handle: "robinflush") }
                     // Joining waits for your pals, so with answers held it goes on to the app as soon as they've been asked for.
                     if config.holdAnswers { await fake.untilReadHeld() } else { await joining.value }
                     if config.seedInvites {
@@ -392,8 +384,6 @@ final class AppModel {
                         model.poopingOffer = nil
                         model.finishOnboarding()
                     }
-                    // As if they'd joined before PostHog got any totals.
-                    if UserDefaults.standard.bool(forKey: "PoopalzUntold") { model.telemetry.forgetTold() }
                     if UserDefaults.standard.bool(forKey: "PoopalzTapNewest") {
                         await model.refreshFeed()
                         // They've been and gone, so there's a loo to come in to late.
@@ -500,7 +490,6 @@ final class AppModel {
         self.proof = nil
         setName(name)
         offline = false
-        telemetry.wasTold()
         telemetry.count(.signupDone)
         await acceptInvite()
         await refreshPals()
@@ -594,7 +583,6 @@ final class AppModel {
         (landed, tappedDrop, joinedIn, pushAsk, pings, dropDown, registered) = (nil, nil, [], nil, nil, nil, nil)
         defaults.removeObject(forKey: Keys.ranPooping)
         poopingLines.startOver()
-        telemetry.forgetTold()
         poopingOffer = nil
         LogDocuments.forget()
         pictures.forget()
@@ -1123,6 +1111,8 @@ final class AppModel {
         case loggedOnly(String)
     }
 
+    /// Nobody was to hear of it. Our server refusing one says why after these.
+    static let privateWords = "Logged privately."
     static let unsavedWords = "Your phone couldn't save your log. Free up some space before you close Poopalz."
     static let queuedWords = "Will tell your pals when you're back online. Just don't swipe Poopalz away."
     /// From Siri, when Poopalz isn't open. iOS takes its time over what an app that isn't open asks it to send.
@@ -1238,15 +1228,26 @@ final class AppModel {
     /// Returns once it's saved, with the log entry, so details can be added, and the drop's id once it's sent. `live` is the drop whose live
     /// screen it was sent from. If you've had one brewing 🚨, that one becomes this. `brewed` says which, from its screen.
     func drop(_ type: PooType, to audience: Audience, live: String? = nil, too: String? = nil, says: Says = Says(), brewed: String? = nil) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
-        await stayingAwake {
+        let finish = OuroReports.startActionReport("drop-log")
+        return await stayingAwake {
             let mine: SavedLog = saver
             let result = await log(type, andTell: audience, live: live, too: too, says: says, brewed: brewed)
-            await mine.saved()
+            let isSaved = await mine.saved()
             // It may have gone, or been refused, while the log was being saved.
-            guard let outcome = stopped[result.entry], result.outcome == .queued else { return result }
+            let outcome = result.outcome == .queued ? stopped[result.entry] ?? .queued : result.outcome
+            finish(Self.howItEnded(outcome, isSaved: isSaved, isDeleted: unsendable.contains(result.entry)))
+            guard outcome != result.outcome else { return result }
             guard case .sent = outcome else { return (result.entry, outcome, nil) }
             return (result.entry, outcome, log.entries.first { $0.id == result.entry }?.dropID)
         }
+    }
+
+    /// Whether logging it did what it says: it's in your log, and your pals heard or will. Offline, they hear later, so that
+    /// worked. It didn't if the phone couldn't save it, or our server wouldn't pass it on. Deleted on its way, it was stopped.
+    static func howItEnded(_ outcome: DropOutcome, isSaved: Bool, isDeleted: Bool) -> OuroActionReport.Outcome {
+        if isDeleted { return .cancelled }
+        if case .loggedOnly(let words) = outcome, words != privateWords { return .failed }
+        return isSaved ? .worked : .failed
     }
 
     private func log(_ type: PooType, andTell audience: Audience, live: String?, too: String?, says: Says, brewed: String?) async -> (entry: UUID, outcome: DropOutcome, dropID: String?) {
@@ -1263,7 +1264,7 @@ final class AppModel {
         let (owner, session) = (owner, session)
         // The 🚨 never went, or not that we've heard. While it's on its way for the first time only a 🚨 counts: what it became goes by its drop.
         let warning = isLanding ? savedOutbox(of: owner).items.first { $0.logEntry == entry.id && ($0.type == .warning || !sending.contains($0.id)) } : nil
-        if warning == nil, audience == .pals([]), queued.brewed == nil { return (entry.id, .loggedOnly("Logged privately."), nil) }
+        if warning == nil, audience == .pals([]), queued.brewed == nil { return (entry.id, .loggedOnly(Self.privateWords), nil) }
         // Siri and "Me too!" pick none.
         if says.words == nil {
             let line = says.line ?? Says.any(for: type, after: lastLines[type.rawValue])
@@ -1942,23 +1943,7 @@ final class AppModel {
 
     /// Everyone you've invited or asked, and where they're at. Someone who said yes stays for a week.
     var inviteList: [Invited] {
-        let fresh = pals.filter { ($0.since ?? .distantPast) > now().addingTimeInterval(-7 * 86_400) }
-        var said = fresh.filter { joinedIDs.contains($0.id) }
-        var open: [Invited] = []
-        for invite in waiting {
-            let person = invited[invite.code]
-            // They joined some other way, such as your handle, so the invite never heard. Their name is all there is to go on.
-            if let person, let pal = pals.first(where: { !joinedIDs.contains($0.id) && $0.name.caseInsensitiveCompare(person.name) == .orderedSame && ($0.since ?? .distantPast) > invite.at }) {
-                if fresh.contains(pal), !said.contains(pal) { said.append(pal) }
-                continue
-            }
-            open.append(Invited(id: invite.code, name: person?.name ?? "Someone you invited", status: invite.here == true ? .here : invite.openedAt == nil ? .sent(invite.at) : .opened,
-                                invite: invite, nudgedAt: person?.nudgedAt))
-        }
-        return open + asked.map { pal in
-            let id = "@\(pal.handle ?? pal.id)"
-            return Invited(id: id, name: pal.name, status: .here, nudgedAt: invited[id]?.nudgedAt)
-        } + said.map { Invited(id: $0.id, name: $0.name, status: .pals) }
+        InvitedPerson.list(waiting: waiting, joined: joinedIDs, asked: asked, pals: pals, now: now()) { id in invited[id].map { ($0.name, $0.nudgedAt) } }
     }
 
     /// One nudge a day each, so nobody gets pestered.
@@ -2701,6 +2686,9 @@ final class AppModel {
             if self.session == session, isCheckingPoopingOffer { poopingOffer = nil }
         }
     }
+
+    /// Saved as they tap, because iOS can close Poopalz before it hears it has left. The page itself turns over once they're away.
+    func goingToAddPooping() { if poopingOffer != nil { defaults.set(PoopingOffer.beenToShortcuts.rawValue, forKey: Keys.poopingOffer) } }
 
     func wentToAddPooping() { if poopingOffer != nil { poopingOffer = .beenToShortcuts } }
 
