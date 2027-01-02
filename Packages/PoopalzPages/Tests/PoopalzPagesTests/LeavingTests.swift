@@ -30,7 +30,7 @@ struct LeavingTests {
         for key in ["log-key/SAM.k1", "log-key/SAM.bowl.b1", "log-key/PAL.k2"] { it.keys[key] = Data([1]) }
         for file in ["gut-log.json", "gut-log-SAM.json", "gut-log-PAL.json", "loose-gut-log.json"] { it.files[file] = Self.log }
         for file in ["gut-log.json.damaged-1", "outbox.json", "outbox-SAM.json", "pictures/\(Self.drop).jpg"] { it.files[file] = Data([1]) }
-        it.hasExport = true
+        (it.hasExport, it.hasDropsAsleep) = (true, true)
         return it
     }
 
@@ -88,7 +88,7 @@ struct LeavingTests {
         #expect(names(before).subtracting(names(it)) == Self.whoWasHere.union(["inviteIsDead"]))
         #expect(it.files == before.files)
         #expect(Set(before.keys.keys).subtracting(it.keys.keys) == ["api-token"])
-        #expect(!it.hasExport)
+        #expect(!it.hasExport && !it.hasDropsAsleep)
         #expect(it.requests.suffix(1) == ["DELETE /v1/session"])
         // Signing in shows already, whatever our server says.
         #expect(it.prop("signin-address", "label") != nil)
@@ -105,7 +105,7 @@ struct LeavingTests {
         #expect(it.phone["poopalz.rememberWhere"] == .fields(["PAL": .flag(true)]))
         #expect(Set(it.keys.keys) == ["log-key/PAL.k2"])
         #expect(Set(it.files.keys) == ["gut-log-PAL.json", "loose-gut-log.json"])
-        #expect(!it.hasExport)
+        #expect(!it.hasExport && !it.hasDropsAsleep)
         #expect(it.prop("hello-start", "label") != nil)
     }
 
