@@ -166,6 +166,16 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      # The next step gets these itself, but only tries once, and a download sometimes arrives broken.
+      - name: Get the emulator and its phone
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdk" --licenses >/dev/null
+          for try in 1 2 3; do
+            "$sdk" --install emulator "system-images;android-34;default;x86_64" >/dev/null && exit 0
+            sleep 10
+          done
+          exit 1
       - name: Press this part's pages
         uses: reactivecircus/android-emulator-runner@v2
         env:
